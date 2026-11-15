@@ -168,8 +168,11 @@ const en = {
     "Disconnect from this server. An active firmware transfer continues locally.",
   "bridge.disconnect": "Disconnect Bridge",
   "bridge.connectTitle": "Connect The Python Bridge",
+  "bridge.windowsSetup": "Run these commands in PowerShell from the project folder.",
+  "bridge.windowsPair": "For a WS-30, pair it in Windows Bluetooth settings if prompted, then generate an invitation below.",
+  "bridge.unixSetup": "On macOS or Linux",
   "bridge.connectIntro":
-    "Run the bridge on your Mac or Linux computer and leave it running while setting up a scale.",
+    "Run the bridge on your computer and leave it running while setting up a scale.",
   "bridge.stepInstall": "Install: ",
   "bridge.stepRunBefore": "Run ",
   "bridge.stepRunAfter": " in Terminal.",
@@ -187,7 +190,7 @@ const en = {
     "Find Body, Body+, Body Cardio and Body Smart scales using Bluetooth Low Energy.",
   "bridge.scanBle": "Scan BLE",
   "bridge.scanClassicHint":
-    "Find WS-30, WS-50 and Body (WBS06 v551) scales using Bluetooth Classic.",
+    "Find WS-30, WS-50 and Body (WBS06 v551) scales using Bluetooth Classic. On Windows only WS-30 is supported for Classic.",
   "bridge.scanClassic": "Scan Classic",
   "bridge.identifyTitle": "Help Identify This Scale",
   "bridge.identifyIntro":
@@ -900,8 +903,11 @@ const de: Record<MessageKey, string> = {
     "Trennt die Verbindung zu diesem Server. Eine laufende Firmware-Übertragung läuft lokal weiter.",
   "bridge.disconnect": "Bridge trennen",
   "bridge.connectTitle": "Python-Bridge verbinden",
+  "bridge.windowsSetup": "Führe diese Befehle in PowerShell im Projektordner aus.",
+  "bridge.windowsPair": "Kopple die WS-30 bei Aufforderung in den Bluetooth-Einstellungen von Windows und erstelle dann unten eine Einladung.",
+  "bridge.unixSetup": "Unter macOS oder Linux",
   "bridge.connectIntro":
-    "Starte die Bridge auf deinem Mac oder Linux-Rechner und lass sie laufen, während du eine Waage einrichtest.",
+    "Starte die Bridge auf deinem Computer und lass sie laufen, während du eine Waage einrichtest.",
   "bridge.stepInstall": "Installieren: ",
   "bridge.stepRunBefore": "Starte ",
   "bridge.stepRunAfter": " im Terminal.",
@@ -918,7 +924,7 @@ const de: Record<MessageKey, string> = {
   "bridge.scanBleHint":
     "Findet Body, Body+, Body Cardio und Body Smart über Bluetooth Low Energy.",
   "bridge.scanBle": "BLE suchen",
-  "bridge.scanClassicHint": "Findet WS-30, WS-50 und Body (WBS06 v551) über Bluetooth Classic.",
+  "bridge.scanClassicHint": "Findet WS-30, WS-50 und Body (WBS06 v551) über Bluetooth Classic. Unter Windows wird für Classic nur die WS-30 unterstützt.",
   "bridge.scanClassic": "Classic suchen",
   "bridge.identifyTitle": "Hilf, diese Waage zu erkennen",
   "bridge.identifyIntro":

@@ -65,8 +65,8 @@ probe finds v551, the bridge warns and disables OTA before sending any update
 command. Disconnect, put the scale back into Start App, choose **Scan Classic**,
 and connect to its Body entry. The identity probe confirms WBS06 and enables
 its 512-byte/four-packet Classic OTA path. After updating, reconnect with
-**Scan BLE** for normal YOW setup. Classic requires macOS or Linux; it is not
-available in the Windows bridge.
+**Scan BLE** for normal YOW setup. Classic for WBS06 requires macOS or Linux. Windows supports
+Classic only for WS-30.
 
 Stock v551 repeatedly loses BLE after about 40 seconds on the tested Mac.
 Direct Classic OTA to YOW v127 passed on that Mac/scale; Linux's WBS06 Classic
