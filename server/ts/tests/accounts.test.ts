@@ -401,3 +401,21 @@ test("an administrator who narrows their own view only sees the chosen people, y
     h.close();
   }
 });
+
+test("the readings page keeps the person column while a retired person's readings are listed", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await h.db.prepare("DELETE FROM readings WHERE id=3").run();
+    await h.db.prepare("UPDATE users SET active=0 WHERE id=2").run();
+    const both = await (await admin.call("/readings")).text();
+    assert.match(both, /href="\/users\/1\/readings">Jane</);
+    assert.match(both, /href="\/users\/2\/readings">Bob</);
+    // Only one person at all: the column says nothing.
+    await h.db.prepare("DELETE FROM readings WHERE user_id=2").run();
+    await h.db.prepare("DELETE FROM users WHERE id=2").run();
+    assert.doesNotMatch(await (await admin.call("/readings")).text(), /href="\/users\/1\/readings"/);
+  } finally {
+    h.close();
+  }
+});
