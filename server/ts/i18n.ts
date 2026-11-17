@@ -226,6 +226,7 @@ const en = {
   "users.screensDrag": "Drag {screen}",
   "users.screensHint":
     "Turning a screen off can also turn off its measurement, for example heart rate. The scale picks up changes at its next weigh-in and shows them from the one after.",
+  "common.save": "Save",
   "users.edit": "Edit {name}",
   "users.retire": "Retire User",
   "users.delete": "Delete User",
@@ -1043,6 +1044,7 @@ const de: Record<MessageKey, string> = {
   "users.screensDrag": "{screen} ziehen",
   "users.screensHint":
     "Ein abgewählter Bildschirm kann auch seine Messung abschalten, zum Beispiel die Herzfrequenz. Die Waage holt Änderungen beim nächsten Wiegen ab und zeigt sie ab dem übernächsten.",
+  "common.save": "Speichern",
   "users.edit": "{name} bearbeiten",
   "users.retire": "Person deaktivieren",
   "users.delete": "Person löschen",
