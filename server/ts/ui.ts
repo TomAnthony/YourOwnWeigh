@@ -338,15 +338,17 @@ export function readingsPage(
   // `users` holds retired people too, so their IDs are not offered for naming;
   // only active people can be picked for "Assign To".
   const active = users.filter((u) => u.active !== 0);
+  // With a single person the column says nothing, unless readings still need an owner.
+  const showUser = active.length > 1 || readings.some((r) => !r.user_id);
   return `<section><h1>${T("nav.readings")}</h1>${metricPicker(metrics, metric, "metric", {}, t)}
     ${
       readings.length
-        ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th><th>${T("readings.user")}</th>${showScale ? `<th>${T("dashboard.scale")}</th>` : ""}<th>${T("readings.scaleId")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}<th>${T("readings.actions")}</th></tr></thead><tbody>
+        ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th>${showUser ? `<th>${T("readings.user")}</th>` : ""}${showScale ? `<th>${T("dashboard.scale")}</th>` : ""}<th>${T("readings.scaleId")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}<th>${T("readings.actions")}</th></tr></thead><tbody>
     ${readings
       .map((r) => {
         const ids = readingCandidateIds(r.candidate_ids);
         const unnamed = unnamedIds(r, users);
-        return `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td><td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td>${showScale ? `<td>${e(r.scale_label)}</td>` : ""}<td>${ids.length ? ids.map((id) => `<code>${e(id)}</code>`).join(", ") : "—"}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
+        return `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td>${showUser ? `<td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td>` : ""}${showScale ? `<td>${e(r.scale_label)}</td>` : ""}<td>${ids.length ? ids.map((id) => `<code>${e(id)}</code>`).join(", ") : "—"}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
           r.user_id
             ? "—"
             : `<div class="actions">${
