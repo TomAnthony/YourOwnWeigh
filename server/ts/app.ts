@@ -45,6 +45,7 @@ import {
   loginPage,
   readingsPage,
   setupPage,
+  severalScales,
   userReadingsPage,
   usersPage,
 } from "./ui.ts";
@@ -185,6 +186,12 @@ async function run(
     .prepare(sql)
     .bind(...args)
     .run();
+}
+async function scaleCount(db: D1Database): Promise<number> {
+  return (
+    (await one<{ count: number }>(db, "SELECT COUNT(*) AS count FROM scales"))
+      ?.count ?? 0
+  );
 }
 async function setting(db: D1Database, key: string): Promise<string | null> {
   return (
@@ -1917,6 +1924,7 @@ export async function handleApp(
         metrics,
         metric,
         language,
+        severalScales(await scaleCount(db)),
       ),
       "/readings",
     );
@@ -1948,6 +1956,7 @@ export async function handleApp(
         metrics,
         metric,
         language,
+        severalScales(await scaleCount(db)),
       ),
       "/readings",
     );
