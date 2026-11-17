@@ -1,7 +1,8 @@
 # Readings API
 
 Use HTTP Basic authentication with username `reader` and the household Sync API
-password. A user reference is a numeric ID or an unambiguous three-letter name.
+password, which administrators find on the Admin page. A user reference is a
+numeric ID or an unambiguous three-letter name.
 
 To learn about new readings without polling, set a
 [reading webhook](../../webhooks/v1/README.md).
