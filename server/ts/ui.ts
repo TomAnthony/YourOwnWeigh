@@ -232,7 +232,7 @@ export function loginPage(
 ): string {
   // The provider button sits below the password form.
   const provider = oidc
-    ? `<p><a class="button secondary" href="/login/oidc">${e(t("auth.signInWith", { name: oidc.name }))}</a></p>${oidc.passwordUsers ? "" : `<p class="hint">${e(t("auth.passwordAdminsOnly"))}</p>`}`
+    ? `<p><a class="button secondary" href="/login/oidc">${e(t("auth.signInWith", { name: oidc.name }))}</a></p>`
     : "";
   return `<section><h1>${e(t("auth.signIn"))}</h1><form method="post">${hidden(csrf)}<label>${e(t("auth.username"))}<input name="username" required autocomplete="username"></label><label>${e(t("auth.password"))}<input name="password" type="password" required autocomplete="current-password"></label><button>${e(t("auth.signIn"))}</button></form>${provider}</section>`;
 }
