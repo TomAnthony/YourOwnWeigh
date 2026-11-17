@@ -232,7 +232,7 @@ export function accountsSection(
       .map((p) => e(p.name))
       .join(", ");
   return `<section class="accounts-panel"><div class="section-heading"><h2>${T("accounts.title")}</h2><button type="button" data-open-dialog="add-account-dialog">${T("accounts.add")}</button></div><p>${T("accounts.intro")}</p>
-    <div class="wide"><table><thead><tr><th>${T("auth.username")}</th><th>${T("accounts.role")}</th><th>${T("accounts.people")}</th><th>${T("users.status")}</th><th></th></tr></thead><tbody>${accounts
+    <div class="wide"><table class="accounts-table"><thead><tr><th>${T("auth.username")}</th><th>${T("accounts.role")}</th><th>${T("accounts.people")}</th><th>${T("users.status")}</th><th></th></tr></thead><tbody>${accounts
       .map(
         (a) =>
           `<tr><td>${e(a.username)}</td><td>${T(a.role === "admin" ? "account.role.admin" : "account.role.user")}</td><td>${a.role === "admin" ? T("accounts.everyone") : names(Number(a.id))}</td><td>${a.disabled ? T("accounts.disabled") : T("users.active")}</td><td><button type="button" class="secondary" data-open-dialog="edit-account-${e(a.id)}">${T("common.edit")}</button></td></tr>`,

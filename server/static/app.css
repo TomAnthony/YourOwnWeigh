@@ -201,8 +201,9 @@ th {
 tr:hover td {
   background: #f7fbfa;
 }
-/* The Users rows are as tall as their Edit button; centre the cell text. */
-.users-table td {
+/* The Users and Accounts rows are as tall as their Edit button; centre the cell text. */
+.users-table td,
+.accounts-table td {
   vertical-align: middle;
 }
 .wide {
