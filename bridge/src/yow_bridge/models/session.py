@@ -264,12 +264,29 @@ class ScaleSession:
                 completeSetup=False, setTime=False, enrollment=False,
                 firmwareRead=False, otaDestinationRead=False,
             )
-        if self.model in ("WBS05", "WBS05S"):
+        if self.model == "WBS05S":
+            # v100 adds WPP command 0x170 (owner server read/write): the injected
+            # handler writes the host into DBLIB item 2, which the stock URL
+            # builder already reads, so no DNS redirect is needed. The scale syncs
+            # over its HTTPS path (the TLS/cert patches accept the YOW server
+            # certificate), so only https is offered. owner_firmware=(100,) gates
+            # server configuration to the YOW firmware. See firmware/wbs05s.
+            owner = version in self.spec.owner_firmware
+            known = version in self.spec.known_firmware
+            return dict(
+                ota=known, serverRead=owner, serverWrite=owner,
+                serverTransports=["https"] if owner else [],
+                hostnameMaxBytes=self.spec.hostname_limit,
+                wifiWrite=known, wifiRead="ssid-only" if known else False,
+                wifiConnectionResult="device-reported" if known else False,
+                completeSetup=known, setTime=known,
+                enrollment=known and bool(self.identity["secret"]),
+                vendorFirmwareOfferRead=False,
+                firmwareRead=False, otaDestinationRead=False,
+            )
+        if self.model == "WBS05":
             # The normal probe supplies the secret on stock and YOW firmware.
             # YOW uses local users; vendor import needs a client certificate.
-            # WBS05S shares this: owner_firmware is empty (server set by DNS
-            # redirect, not a WPP owner write), so serverRead/Write stay off
-            # while OTA, Wi-Fi, setup and enrollment follow the same rules.
             owner = version in self.spec.owner_firmware
             known = version in self.spec.known_firmware
             return dict(

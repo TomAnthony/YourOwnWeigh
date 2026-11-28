@@ -21,11 +21,12 @@ RELEASES = {
     # Body+ v100: pinned OTA candidate, awaiting the first hardware test.
     "WBS05": (100, "0fb9543739ca4c17eadcb2225ae3b1ee0d48b136bdf57507b1f9c2206ed1b483"),
     # Later Body+ (bootloader 8, stock fw 171) on its own container. The TLS/cert
-    # patch set remaps the version to 100 (like every other model), so a flashed
-    # scale is distinguishable from stock. Generated from stock by apply(); stock
-    # is not on a public CDN, so the cache is seeded locally. Awaits the first
-    # hardware test. See firmware/wbs05s and issue #19.
-    "WBS05S": (100, "7393fffea02444c33556bebf99b8f4cee2ad64bbb0eb1f1fa1a5ef27fb979815"),
+    # patch set remaps the version to 100 (like every other model), and v100 adds
+    # a single 4 KiB application extension carrying WPP command 0x170 (owner server
+    # read/write; writes the host into DBLIB item 2, which the stock URL builder
+    # reads). Generated from the public CDN stock by apply(). Awaits the first
+    # hardware test of the owner path. See firmware/wbs05s and issue #19.
+    "WBS05S": (100, "d8e9f5d5b71f8b5301202dae107a1dccda987385a6c8bf30cfb8918e97c40691"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),

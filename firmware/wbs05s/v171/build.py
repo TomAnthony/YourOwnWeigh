@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Build a WBS05S / Body+ (bootloader 8) YOW v100 candidate from stock v171.
+
+Usage (from the repository root):
+  python firmware/wbs05s/v171/build.py --source <stock wbs05s_171 image>
+
+Adds WPP command 0x170 (owner server read/write) to the existing TLS/cert and
+version-remap patches, in a single 4 KiB application extension. The stock URL
+builder already reads the host from DBLIB item 2, so only the owner handler and a
+dispatcher hook are injected -- no URL wrapper. Requires Clang + pyelftools for
+the maintainer build; end users apply the portable recipe with no compiler.
+No network or device access occurs. Outputs stay under local/ by default.
+"""
+
+import argparse
+import hashlib
+import json
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+import constants as C
+from capstone import CS_ARCH_ARM, CS_MODE_MCLASS, CS_MODE_THUMB, Cs
+from codegen import assemble, compile_c, thumb_bl
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "bridge/src"))
+from yow_bridge import firmware as fw  # noqa: E402  (bridge inspector = independent check)
+
+DIS = Cs(CS_ARCH_ARM, CS_MODE_THUMB | CS_MODE_MCLASS)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def u32(data, offset):
+    return struct.unpack_from("<I", data, offset)[0]
+
+
+def put32(data, offset, value):
+    struct.pack_into("<I", data, offset, value)
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_source(data):
+    require(
+        len(data) == C.SOURCE_SIZE and sha(data) == C.SOURCE_SHA256,
+        "not the pinned WBS05S v171 stock image",
+    )
+    pre = fw.inspect(data, "WBS05S")
+    require(pre["version"] == C.STOCK_VERSION and pre["classification"] == "known_stock",
+            "stock image is not WBS05S v171")
+    # Section records we rely on (app@0x04, bl@0x18, end-marker@0x2c, wifi@0x3c, bt@0x50).
+    require(u32(data, 0) == 0x00600001, "container marker")
+    require(u32(data, 0x04) == 0x100001 and u32(data, 0x08) == C.APP_FILE
+            and u32(data, C.OFF_APP_SIZE) == C.APP_SIZE and u32(data, C.OFF_APP_VER) == C.STOCK_VERSION,
+            "app section record")
+    require(u32(data, 0x18) == 0x100004 and u32(data, C.OFF_BL_START) == C.APP_END,
+            "bootloader section record")
+    require(u32(data, 0x2c) == 0x000C000A, "end marker")
+    require(u32(data, 0x3c) == 0x10000D and u32(data, 0x50) == 0x10000E, "radio records")
+    require(u32(data, C.APP_FILE) == C.STACK_POINTER, "stack pointer")
+    require(u32(data, C.APP_END - 4) == C.STOCK_VERSION, "application tail version")
+    for off, new in C.TLS_PATCHES.items():
+        require(off + len(bytes.fromhex(new)) <= C.APP_END, "TLS patch inside app")
+
+
+def build(source):
+    validate_source(source)
+    owner, symbols = compile_c(HERE / "owner_target.c", ".text.owner")
+    require("owner_wpp_170" in symbols, "owner entry point")
+
+    bl_start = u32(source, C.OFF_BL_START)
+    end_off = u32(source, C.OFF_END_MARKER)
+    wifi_start = u32(source, C.OFF_WIFI_START)
+    bt_start = u32(source, C.OFF_BT_START)
+
+    out = bytearray(source[: C.APP_END] + bytes(C.EXTRA) + source[C.APP_END :])
+    cursor = C.APP_END  # container offset; injected code grows upward from here
+    regions = []
+
+    def off_to_va(off):
+        return C.APP_VA + (off - C.APP_FILE)
+
+    def inject(name, value, alignment=4):
+        nonlocal cursor
+        cursor = (cursor + alignment - 1) & -alignment
+        start = cursor
+        cursor += len(value)
+        # Keep 4 bytes at the extension tail for the relocated version word.
+        require(cursor <= C.APP_END + C.EXTRA - 4, "injection exceeds 4 KiB extension")
+        out[start : start + len(value)] = value
+        regions.append({"name": name, "offset": start, "va": off_to_va(start), "length": len(value)})
+        return start
+
+    owner_off = inject("owner_code", owner)
+    handler_va = off_to_va(owner_off) + symbols["owner_wpp_170"]
+
+    # Trampoline: 0x170 -> owner_wpp_170(ctx=r4, payload=r6, len=r7) then resume at
+    # the generic "parsed OK" epilogue (r0=0); every other command re-runs the two
+    # overwritten moves and resumes in the generic dispatch.
+    trampoline = assemble(f"""
+  cmp.w r5, #0x170
+  bne 1f
+  mov r0, r4
+  mov r1, r6
+  mov r2, r7
+  movw r3, #{(handler_va | 1) & 0xFFFF}
+  movt r3, #{handler_va >> 16}
+  blx r3
+  movs r0, #0
+  movw ip, #{(C.DISPATCH_RESUME_OWNER_VA | 1) & 0xFFFF}
+  movt ip, #{C.DISPATCH_RESUME_OWNER_VA >> 16}
+  bx ip
+1:
+  mov r3, r7
+  mov r2, r6
+  movw ip, #{(C.DISPATCH_RESUME_OTHER_VA | 1) & 0xFFFF}
+  movt ip, #{C.DISPATCH_RESUME_OTHER_VA >> 16}
+  bx ip
+""")
+    tramp_off = inject("trampoline", trampoline, 2)
+    tramp_va = off_to_va(tramp_off)
+
+    # Overwrite the two register moves (4 bytes) at the dispatch choke point with a
+    # branch into the trampoline. BL clobbers lr, which the dispatcher no longer
+    # uses before it returns.
+    hook_off = C.app_offset(C.DISPATCH_HOOK_VA)
+    out[hook_off : hook_off + 4] = thumb_bl(C.DISPATCH_HOOK_VA, tramp_va)
+
+    # TLS/cert compatibility patches (unchanged, before the insertion point).
+    for off, new in C.TLS_PATCHES.items():
+        value = bytes.fromhex(new)
+        out[off : off + len(value)] = value
+
+    # Version remap 171 -> 100. The runtime getter reads the original tail
+    # (0x75A24, unshifted); the inspector/bootloader read the relocated tail.
+    out[C.OFF_APP_VER] = C.YOW_VERSION
+    out[C.APP_END - 4] = C.YOW_VERSION
+    new_tail = C.APP_END + C.EXTRA - 4
+    put32(out, new_tail, C.YOW_VERSION)
+
+    # Shift section records for everything after the insertion point and fix CRCs.
+    put32(out, C.OFF_APP_SIZE, C.APP_SIZE + C.EXTRA)
+    put32(out, C.OFF_BL_START, bl_start + C.EXTRA)
+    put32(out, C.OFF_END_MARKER, end_off + C.EXTRA)
+    put32(out, C.OFF_WIFI_START, wifi_start + C.EXTRA)
+    put32(out, C.OFF_BT_START, bt_start + C.EXTRA)
+    app_region = out[C.APP_FILE : C.APP_FILE + C.APP_SIZE + C.EXTRA]
+    put32(out, C.OFF_APP_CRC, zlib.crc32(app_region))
+    put32(out, C.OFF_HEADER_CRC, zlib.crc32(out[:0x64]))
+
+    result = bytes(out)
+    require(len(result) == C.SOURCE_SIZE + C.EXTRA, "output size")
+    meta = fw.inspect(result, "WBS05S")
+    require(meta["version"] == C.YOW_VERSION, "output version remap")
+    # "custom" before the recipe/pin are installed; "known_release" once this image
+    # is the pinned v100 in firmware/__init__.py (both pass the container checks).
+    require(meta["classification"] in ("custom", "known_release"), "output classification")
+
+    return result, {
+        "model": "WBS05S",
+        "version": C.YOW_VERSION,
+        "status": "candidate",
+        "sourceSha256": sha(source),
+        "outputSha256": sha(result),
+        "size": len(result),
+        "applicationEnd": C.APP_END + C.EXTRA,
+        "extensionUsedBeforeTail": cursor - C.APP_END,
+        "extensionFreeBeforeTail": C.APP_END + C.EXTRA - 4 - cursor,
+        "handler_va": handler_va,
+        "trampoline_va": tramp_va,
+        "regions": regions,
+        "transport": "https",
+        "hostLimit": 48,
+        "hardwareTested": False,
+    }
+
+
+def make_recipe(source, output):
+    """Portable recipe: the engine inserts the extension and applies these writes."""
+    at, size = C.APP_END, C.EXTRA
+    base = source[:at] + bytes(size) + source[at:]
+    require(len(base) == len(output), "baseline length")
+    writes = []
+    i = 0
+    while i < len(output):
+        if base[i] == output[i]:
+            i += 1
+            continue
+        start = i
+        while i < len(output) and base[i] != output[i]:
+            i += 1
+        writes.append(
+            {
+                "offset": start,
+                "length": i - start,
+                "beforeSha256": sha(base[start:i]),
+                "hex": output[start:i].hex(),
+            }
+        )
+    # Resources (bl/wifi/bt) in container order, read from the output's records.
+    resources = []
+    for index, rec in enumerate(((0x18, "bl"), (0x3c, "wifi"), (0x50, "bt")), start=1):
+        off, _ = rec
+        kind = u32(output, off)
+        start = u32(output, off + 4)
+        rsize = u32(output, off + 8)
+        version = u32(output, off + 16)
+        resources.append(
+            {
+                "index": index,
+                "type": kind,
+                "size": rsize,
+                "version": version,
+                "sha256": sha(output[start : start + rsize]),
+            }
+        )
+    return {
+        "format": "YOW-recipe-v1",
+        "model": "WBS05S",
+        "version": C.YOW_VERSION,
+        "stockVersion": C.STOCK_VERSION,
+        "bootloader": C.BOOTLOADER,
+        "sourceSize": len(source),
+        "outputSize": len(output),
+        "sourceSha256": sha(source),
+        "outputSha256": sha(output),
+        "url": C.CDN_URL,
+        "expansionAt": at,
+        "expansionSize": size,
+        "maxSize": C.MAX_SIZE,
+        "ownerProtocol": 1,
+        "hostLimit": 48,
+        "stackPointer": u32(source, C.APP_FILE),
+        "releaseSource": "firmware/wbs05s/v171/build.py",
+        "releaseStatus": "candidate",
+        "sourceCopies": [],
+        "writes": writes,
+        "resources": resources,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument(
+        "--output", type=Path, default=ROOT / "local/firmware/wbs05s/wbs05s_yow_100.bin"
+    )
+    parser.add_argument("--check-only", action="store_true", help="build/validate without saving")
+    args = parser.parse_args()
+    source = Path(args.source).read_bytes()
+    output, metadata = build(source)
+    recipe = make_recipe(source, output)
+    print(json.dumps(metadata, indent=2))
+    print(f"recipe writes: {len(recipe['writes'])}, expansion {recipe['expansionSize']} bytes")
+    if args.check_only:
+        return
+    require(args.output.suffix == ".bin", "output must end in .bin")
+    artifacts = {
+        args.output: output,
+        args.output.with_suffix(".candidate.json"): (json.dumps(metadata, indent=2) + "\n").encode(),
+        args.output.with_suffix(".recipe.json"): (json.dumps(recipe, indent=2) + "\n").encode(),
+    }
+    for path, content in artifacts.items():
+        require(not path.exists() or path.read_bytes() == content, f"different file exists: {path}")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    for path, content in artifacts.items():
+        path.write_bytes(content)
+        print(f"Wrote {path}")
+
+
+if __name__ == "__main__":
+    main()

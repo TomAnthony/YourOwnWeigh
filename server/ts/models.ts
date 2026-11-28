@@ -105,11 +105,11 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
   },
   WBS05S: {
     // Later Body+ hardware (bootloader 8), own container/signing, same "Body+"
-    // advertised name as WBS05. No WPP owner-write: owner_firmware is empty
-    // both here and in the Python bridge's registry.py, because the server
-    // is set by DNS redirect, not an owner-target WPP command. That keeps
-    // server-write features correctly gated off until the DNS-redirect +
-    // scalews.withings.net/wbs05s-ws.withings.net-shaped sync routes exist.
+    // advertised name as WBS05. v100 adds a WPP owner-write (command 0x170): the
+    // injected handler writes the host into DBLIB item 2, which the stock URL
+    // builder already reads, so the server is set over BLE (no DNS redirect) and
+    // ownerFirmware enables server write for v100. It mirrors owner_firmware=(100,)
+    // in the Python bridge's registry.py. The scale syncs over HTTPS.
     transport: "ble",
     hash: "sha256",
     hashParam: { name: "hashmethod", value: "sha256" },
@@ -120,7 +120,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     exportFormat: "YOW-BLE-device-v1",
     bootloader: 8,
     enrolledFirmware: [171, 100],
-    ownerFirmware: [],
+    ownerFirmware: [100],
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
