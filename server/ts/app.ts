@@ -1283,7 +1283,8 @@ async function enrollDevice(
       zone,
       // Body+ defaults observed in its stock v1651 vendor session: ordinary
       // features, Celsius and kilograms. No prior owner's roster is imported.
-      ...(record.model === "WBS05" ? [3, 11, 1] : [0, 0, 0]),
+      // WBS05S is the same Body+ product (newer bootloader/container).
+      ...(record.model === "WBS05" || record.model === "WBS05S" ? [3, 11, 1] : [0, 0, 0]),
     );
   const saved = (await one(
     db,
