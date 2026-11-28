@@ -59,6 +59,40 @@ class FirmwareTests(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("YOW_TEST_FIRMWARE_DIR"), "private source images not supplied"
     )
+    def test_wbs05s_inspect_classifies_container(self):
+        root = Path(os.environ["YOW_TEST_FIRMWARE_DIR"])
+        if not (root / "wbs05s_171_slot2.bin").exists():
+            self.skipTest("WBS05S private images not present")
+        for name, classification, version in (
+            ("wbs05s_171_slot2.bin", "known_stock", 171),
+            ("wbs05s_yow_100_core.bin", "known_release", 100),
+            ("wbs05s_yow_171_core.bin", "custom", 171),
+        ):
+            result = inspect((root / name).read_bytes(), "WBS05S")
+            self.assertEqual(result["classification"], classification, name)
+            self.assertEqual(result["version"], version, name)
+            self.assertEqual(result["bootloader"], 8)
+        stock = (root / "wbs05s_171_slot2.bin").read_bytes()
+        release = (root / "wbs05s_yow_100_core.bin").read_bytes()
+        # The release is reproducible from stock through the bundled recipe.
+        self.assertEqual(apply(stock, "WBS05S"), release)
+        self.assertEqual(inspect(release, "WBS05S")["releaseStatus"], "candidate")
+        # The legacy-container inspector must reject the WBS05S layout.
+        with self.assertRaises(ValueError):
+            inspect(release, "WBS06")
+        # apply() only accepts the pinned stock source, not a built release.
+        with self.assertRaises(ValueError):
+            apply(release, "WBS05S")
+        # Any change to the header, CRCs, app, or version fails inspection.
+        for index in (0, 0x10, 0x14, 0x64, 0x68, 0x75A24):
+            damaged = bytearray(release)
+            damaged[index] ^= 1
+            with self.assertRaises(ValueError):
+                inspect(bytes(damaged), "WBS05S")
+
+    @unittest.skipUnless(
+        os.getenv("YOW_TEST_FIRMWARE_DIR"), "private source images not supplied"
+    )
     def test_exact_releases_and_corruption(self):
         root = Path(os.environ["YOW_TEST_FIRMWARE_DIR"])
         for model, source, target in [

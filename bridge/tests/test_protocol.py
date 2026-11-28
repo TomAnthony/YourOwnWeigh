@@ -338,6 +338,34 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     await transport.session.install(bytes(1200), lambda *args: None)
                 self.assertEqual(transport.sent, packets)
 
+    async def test_wbs05s_stock_is_recognised_and_flashable(self):
+        # The later Body+ (bootloader 8, firmware 171) on its own …-000d-…
+        # UUID pair now has a reviewed patch set, so stock 171 is a known OTA
+        # source. Its patches are TLS-only — the server is targeted by DNS
+        # redirect, not a WPP owner write — so server config stays off while
+        # OTA, Wi-Fi and setup work, mirroring WBS04 stock.
+        transport = MockTransport("WBS06")  # scanner's BLE candidate
+        transport.identity_only = True
+        transport.wpp_profile = "WBS05S"
+        frame = probe("WBS06", name="Body+", boot=8, firmware=171)
+        with patch(__name__ + ".probe", return_value=frame):
+            identity = await transport.session.probe()
+        self.assertEqual(identity["model"], "WBS05S")
+        self.assertEqual(identity["firmwareVersion"], 171)
+        self.assertEqual(identity["bootloaderVersion"], 8)
+        self.assertTrue(identity["supported"])
+        caps = identity["capabilities"]
+        self.assertTrue(caps["ota"])  # stock 171 may be flashed
+        self.assertTrue(caps["wifiWrite"])
+        self.assertTrue(caps["completeSetup"])
+        self.assertFalse(caps["serverWrite"])  # TLS-only patches; DNS redirect
+        self.assertEqual(caps["serverTransports"], [])
+        # A supported identity negotiates MTU (0x155) after the 0x101 probe.
+        self.assertEqual(len(transport.sent), 2)
+        # Server config stays blocked even though the scale is flashable.
+        with self.assertRaises(ProtocolError):
+            await transport.session.set_server("scale.example.net", "https")
+
     async def test_wbs13_stock_identity_enables_only_update(self):
         transport = MockTransport("WBS06")
         transport.identity_only = True

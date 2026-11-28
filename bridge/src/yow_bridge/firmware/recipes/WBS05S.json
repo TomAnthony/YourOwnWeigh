@@ -1,0 +1,94 @@
+{
+  "format": "YOW-recipe-v1",
+  "model": "WBS05S",
+  "version": 100,
+  "stockVersion": 171,
+  "bootloader": 8,
+  "sourceSize": 985088,
+  "outputSize": 985088,
+  "sourceSha256": "5cf156bc47346afafac07d04d316fb59d4a6919fdc974ea7fb0aa163fca8bb1c",
+  "outputSha256": "899bc1c3cfb65fea47d16050909ad9e7744690f66bff82c931a4efb838f855de",
+  "url": "",
+  "expansionAt": 481320,
+  "expansionSize": 0,
+  "maxSize": 1638400,
+  "ownerProtocol": 1,
+  "hostLimit": 48,
+  "stackPointer": 537067520,
+  "releaseSource": "firmware/wbs05s/v171/build.py",
+  "releaseStatus": "candidate",
+  "sourceCopies": [],
+  "writes": [
+    {
+      "offset": 16,
+      "length": 5,
+      "beforeSha256": "d6f485b89b32cf94af0939b093f3099060d6989feef9ce1368c753bdf4d5dee7",
+      "hex": "9f00ad4f64"
+    },
+    {
+      "offset": 100,
+      "length": 4,
+      "beforeSha256": "51e6d2f6b95a2d2a76e9a97846b2c72561200f86872249ffd136c68152ae3e6d",
+      "hex": "7d60d6bc"
+    },
+    {
+      "offset": 234848,
+      "length": 4,
+      "beforeSha256": "cda81491b83e5410e4283e0c6c5305bd919b057415dfd81e0b9d42be2b4ecb5c",
+      "hex": "00bf00bf"
+    },
+    {
+      "offset": 234877,
+      "length": 1,
+      "beforeSha256": "d4b0c0a4a8cc6c257aed34d16d39dd3c2d3539ed67fd4badd40aef16c1591715",
+      "hex": "e0"
+    },
+    {
+      "offset": 234917,
+      "length": 5,
+      "beforeSha256": "e3595a0fb8b2db8bcd0f4d04fa11cb13ebed6a59695ffff51b15692774dc7226",
+      "hex": "2500bf00bf"
+    },
+    {
+      "offset": 235384,
+      "length": 2,
+      "beforeSha256": "7cc1dd9174f3cbfdb88e0ddeee146465252f92d7be50b6b92cf27b2ca22c50fc",
+      "hex": "8051"
+    },
+    {
+      "offset": 235508,
+      "length": 2,
+      "beforeSha256": "71a2afdd44c3ee40b5f8864e73bd8f03f5f15d12dd5c9a4701b511c64c4aec90",
+      "hex": "8053"
+    },
+    {
+      "offset": 481828,
+      "length": 1,
+      "beforeSha256": "087d80f7f182dd44f184aa86ca34488853ebcc04f0c60d5294919a466b463831",
+      "hex": "64"
+    }
+  ],
+  "resources": [
+    {
+      "index": 1,
+      "type": 1048580,
+      "size": 16384,
+      "version": 8,
+      "sha256": "710561f197afabbe3c9b45ec1d3fee45a6056de03399f90211cf10ea66a31578"
+    },
+    {
+      "index": 2,
+      "type": 1048589,
+      "size": 437396,
+      "version": 0,
+      "sha256": "7287a09540c78713879d91f976b7b5f69b7202ce0eeac9432ecdd862eb56eca3"
+    },
+    {
+      "index": 3,
+      "type": 1048590,
+      "size": 47924,
+      "version": 0,
+      "sha256": "515167f6ffd202316640bb7bf857aed8911f5cb4d459f4052bd9553f1091c429"
+    }
+  ]
+}

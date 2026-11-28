@@ -158,12 +158,18 @@ class ScaleSession:
         modern = getattr(self.transport, "wpp_profile", None) == "WBS13"
         cardio = getattr(self.transport, "wpp_profile", None) == "WBS04"
         body_plus = getattr(self.transport, "wpp_profile", None) == "WBS05"
+        body_plus_s = getattr(self.transport, "wpp_profile", None) == "WBS05S"
         if self.transport_kind != "classic" and modern:
             self.model, self.spec = "WBS13", MODELS["WBS13"]
         if self.transport_kind != "classic" and cardio and name == "Body Cardio" and boot == 12 and identity["hardwareVersion"] == 0xFFFFFF:
             self.model, self.spec = "WBS04", MODELS["WBS04"]
         if self.transport_kind != "classic" and body_plus and name == "Body+" and boot == 6 and identity["hardwareVersion"] == 0xFFFFFF:
             self.model, self.spec = "WBS05", MODELS["WBS05"]
+        # Later Body+ revision, promoted only for its exact probe identity and
+        # service profile (like WBS05/WBS04 above). Its reviewed image lets it
+        # join the identity-only allowlist below, so a probed scale is supported.
+        if self.transport_kind != "classic" and body_plus_s and name == "Body+" and boot == 8 and identity["hardwareVersion"] == 0xFFFFFF:
+            self.model, self.spec = "WBS05S", MODELS["WBS05S"]
         classic = self.transport_kind == "classic"
         if classic:
             # Normalize the candidate model from the observed probe identity.
@@ -179,8 +185,9 @@ class ScaleSession:
             and (not s.require_modern or modern)
             and (self.model != "WBS04" or cardio)
             and (self.model != "WBS05" or body_plus)
+            and (self.model != "WBS05S" or body_plus_s)
         )
-        supported = supported and (self.model in ("WBS13", "WBS04", "WBS05") or not getattr(self.transport, "identity_only", False))
+        supported = supported and (self.model in ("WBS13", "WBS04", "WBS05", "WBS05S") or not getattr(self.transport, "identity_only", False))
         # A factory-new Body Smart returned a valid identity with an empty
         # secret. Show that identity without enabling provisioning or claiming
         # credentials are available. Supported models still require their key;
@@ -257,9 +264,12 @@ class ScaleSession:
                 completeSetup=False, setTime=False, enrollment=False,
                 firmwareRead=False, otaDestinationRead=False,
             )
-        if self.model == "WBS05":
+        if self.model in ("WBS05", "WBS05S"):
             # The normal probe supplies the secret on stock and YOW firmware.
             # YOW uses local users; vendor import needs a client certificate.
+            # WBS05S shares this: owner_firmware is empty (server set by DNS
+            # redirect, not a WPP owner write), so serverRead/Write stay off
+            # while OTA, Wi-Fi, setup and enrollment follow the same rules.
             owner = version in self.spec.owner_firmware
             known = version in self.spec.known_firmware
             return dict(
