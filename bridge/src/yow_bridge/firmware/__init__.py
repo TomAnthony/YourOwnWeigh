@@ -24,9 +24,13 @@ RELEASES = {
     # patch set remaps the version to 100 (like every other model), and v100 adds
     # a single 4 KiB application extension carrying WPP command 0x170 (owner server
     # read/write; writes the host into DBLIB item 2, which the stock URL builder
-    # reads). Generated from the public CDN stock by apply(). Awaits the first
-    # hardware test of the owner path. See firmware/wbs05s and issue #19.
-    "WBS05S": (100, "d8e9f5d5b71f8b5301202dae107a1dccda987385a6c8bf30cfb8918e97c40691"),
+    # reads). Generated from the public CDN stock by apply(). The dispatcher hook
+    # hands owner_wpp_170 the WPP session base (dispatcher r4 - 0x358) so its reply
+    # reaches the transmit handle (hardware-confirmed: server write + readback). A
+    # second hook in the stock URL builder lets the stored transport select plain
+    # HTTP; https remains the default. The HTTP path awaits a hardware test.
+    # See firmware/wbs05s and #19.
+    "WBS05S": (100, "090163b083f2a2e78a1f621fdf4933c5cd0c257a7e55d8a4f5ee95b957fed2c5"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),

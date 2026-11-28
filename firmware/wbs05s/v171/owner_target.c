@@ -2,11 +2,13 @@
  * for the YOW v100 candidate. Adds WPP command 0x170 (absent in stock WBS05S) to
  * read and write the sync server hostname over the authenticated BLE session.
  *
- * Port of the WBS05/WBS04/WBS06 owner protocol. Unlike those models, no URL hook
- * is needed: the stock WBS05S URL builder already reads the host from DBLIB
- * item 2 (verified at app 0x08036c28, DB_GET(2,...)), so writing item 2 is
- * sufficient to redirect the scale. The firmware's own HTTPS path carries the
- * sync; the already-applied TLS/cert patches accept the YOW server certificate.
+ * Port of the WBS05/WBS04/WBS06 owner protocol. The stock WBS05S URL builder
+ * already reads the host from DBLIB item 2 (verified at app 0x08036c28,
+ * DB_GET(2,...)), so writing item 2 is sufficient to redirect the scale. The
+ * transport choice (http/https) needs a small scheme hook, owner_scheme_flag()
+ * below: the stock builder can emit either scheme but every call site hardcodes
+ * https. With https the already-applied TLS/cert patches accept the YOW server
+ * certificate.
  *
  * Writes are gated by the dispatcher's authenticated-session check (WPP 0x170 is
  * only reached when the session has completed the factory-secret handshake), so
@@ -121,9 +123,38 @@ static __attribute__((always_inline)) inline int commit_owner(const char *source
     return load_owner(readback, mode, host_length) ? 0 : 3;
 }
 
-/* WPP command 0x170 handler. ctx is the session/reply context the dispatcher
- * passes in r0 (WBS05 fetched it via a separate helper; WBS05S hands it to the
- * handler directly). payload/length are the raw TLV frame body (r6/r7). */
+/* URL-scheme hook. The stock URL builder (0x08036d94) takes a scheme flag and
+ * formats "https://%s/%s" when it is 1, "http://%s/%s" otherwise; every stock
+ * call site passes 1. The URL parser (0x080241dc) then derives the connection's
+ * TLS flag and default port (443/80) from that scheme, and the connection layer
+ * (0x0804b6d4/0x0804b7d0) already has a complete plaintext TCP path.
+ *
+ * Returns 0 (=> plain HTTP) only when a valid YOW owner record asks for http AND
+ * stock DBLIB item 2 -- the host the builder actually reads -- still equals the
+ * record's host. Any absent, https or inconsistent record returns the stock flag
+ * unchanged, so https stays the default and a stale record can never redirect. */
+__attribute__((section(".text.owner"), used, noinline))
+uint32_t owner_scheme_flag(uint32_t flag) {
+    owner_record_t record;
+    char current[64];
+    clear_bytes(&record, sizeof(record));
+    clear_bytes(current, sizeof(current));
+    if (DB_GET(OWNER_ITEM, &record, sizeof(record)) != 0 ||
+        DB_GET(HOST_ITEM, current, sizeof(current)) != 0 ||
+        record.magic != OWNER_MAGIC || record.transport != 0 ||
+        record.host_len == 0 || record.host_len > HOST_MAX ||
+        record.host[record.host_len] != 0) return flag;
+    for (uint32_t i = 0; i < record.host_len; i++) {
+        if (current[i] != record.host[i]) return flag;
+    }
+    return current[record.host_len] == 0 ? 0 : flag;
+}
+
+/* WPP command 0x170 handler. ctx is the WPP session/reply base the trampoline
+ * passes in r0: the dispatcher's own r4 points 0x358 past it, so the trampoline
+ * subtracts that (WBS05 instead fetched the base via a WPP_CONTEXT helper).
+ * Handing r4 straight to WPP_REPLY would read a garbage transmit handle and the
+ * reply would never leave the scale. payload/length are the TLV body (r6/r7). */
 __attribute__((section(".text.owner"), used, noinline))
 void owner_wpp_170(void *ctx, const uint8_t *payload, uint32_t length) {
     char host[64];

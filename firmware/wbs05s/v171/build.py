@@ -6,8 +6,10 @@ Usage (from the repository root):
 
 Adds WPP command 0x170 (owner server read/write) to the existing TLS/cert and
 version-remap patches, in a single 4 KiB application extension. The stock URL
-builder already reads the host from DBLIB item 2, so only the owner handler and a
-dispatcher hook are injected -- no URL wrapper. Requires Clang + pyelftools for
+builder already reads the host from DBLIB item 2, so the injected code is the owner
+handler, a dispatcher hook, and a small URL-scheme hook that lets the stored
+transport mode select plain HTTP (the stock builder supports it; every stock call
+site hardcodes https). Requires Clang + pyelftools for
 the maintainer build; end users apply the portable recipe with no compiler.
 No network or device access occurs. Outputs stay under local/ by default.
 """
@@ -103,21 +105,27 @@ def build(source):
     owner_off = inject("owner_code", owner)
     handler_va = off_to_va(owner_off) + symbols["owner_wpp_170"]
 
-    # Trampoline: 0x170 -> owner_wpp_170(ctx=r4, payload=r6, len=r7) then resume at
-    # the generic "parsed OK" epilogue (r0=0); every other command re-runs the two
-    # overwritten moves and resumes in the generic dispatch.
+    # Trampoline: 0x170 -> owner_wpp_170(ctx=base, payload=r6, len=r7). The reply
+    # context WPP_REPLY needs is the session base = r4 - 0x358 (the dispatcher's own
+    # r4 points 0x358 past it); handing r4 through would read a garbage transmit
+    # handle and the reply would never leave the scale. After the handler has
+    # self-replied we write the "no deferred reply" sentinel into the dispatcher's
+    # ctx word so the caller skips its [base+0x4e8] formatter, then rejoin the clean
+    # reply epilogue. Every other command re-runs the two overwritten moves and
+    # resumes in the generic dispatch.
     trampoline = assemble(f"""
   cmp.w r5, #0x170
   bne 1f
-  mov r0, r4
+  sub.w r0, r4, #{C.DISPATCH_CTX_DELTA}
   mov r1, r6
   mov r2, r7
   movw r3, #{(handler_va | 1) & 0xFFFF}
   movt r3, #{handler_va >> 16}
   blx r3
-  movs r0, #0
-  movw ip, #{(C.DISPATCH_RESUME_OWNER_VA | 1) & 0xFFFF}
-  movt ip, #{C.DISPATCH_RESUME_OWNER_VA >> 16}
+  mvn r3, #{(~C.DISPATCH_NO_DEFERRED_REPLY) & 0xFFFFFFFF}
+  str r3, [r4]
+  movw ip, #{(C.DISPATCH_RESUME_REPLIED_VA | 1) & 0xFFFF}
+  movt ip, #{C.DISPATCH_RESUME_REPLIED_VA >> 16}
   bx ip
 1:
   mov r3, r7
@@ -134,6 +142,33 @@ def build(source):
     # uses before it returns.
     hook_off = C.app_offset(C.DISPATCH_HOOK_VA)
     out[hook_off : hook_off + 4] = thumb_bl(C.DISPATCH_HOOK_VA, tramp_va)
+
+    # URL-scheme hook: the stock URL builder only emits "http://" when its scheme
+    # flag is not 1, but every caller passes 1. Entered via BL from the builder with
+    # r3 = the stock flag and lr = the builder's flag comparison; r0-r3, ip and lr are dead
+    # at that point. owner_scheme_flag() returns 0 only for a consistent YOW "http"
+    # record, else the stock flag. The replaced stack store is replayed after the
+    # pop so it stores into the builder's own frame.
+    scheme_handler_va = off_to_va(owner_off) + symbols["owner_scheme_flag"]
+    scheme_tramp = assemble(f"""
+  push {{r4, lr}}
+  mov r0, r3
+  movw r3, #{(scheme_handler_va | 1) & 0xFFFF}
+  movt r3, #{scheme_handler_va >> 16}
+  blx r3
+  mov r3, r0
+  pop {{r4, lr}}
+  str.w r9, [sp]
+  bx lr
+""")
+    scheme_tramp_off = inject("scheme_trampoline", scheme_tramp, 2)
+    scheme_tramp_va = off_to_va(scheme_tramp_off)
+    scheme_hook_off = C.app_offset(C.SCHEME_HOOK_VA)
+    require(
+        bytes(out[scheme_hook_off : scheme_hook_off + 4]) == C.SCHEME_HOOK_ORIGINAL,
+        "scheme hook site is not the expected stock stack store",
+    )
+    out[scheme_hook_off : scheme_hook_off + 4] = thumb_bl(C.SCHEME_HOOK_VA, scheme_tramp_va)
 
     # TLS/cert compatibility patches (unchanged, before the insertion point).
     for off, new in C.TLS_PATCHES.items():
@@ -177,8 +212,10 @@ def build(source):
         "extensionFreeBeforeTail": C.APP_END + C.EXTRA - 4 - cursor,
         "handler_va": handler_va,
         "trampoline_va": tramp_va,
+        "scheme_handler_va": scheme_handler_va,
+        "scheme_trampoline_va": scheme_tramp_va,
         "regions": regions,
-        "transport": "https",
+        "transport": "http+https",
         "hostLimit": 48,
         "hardwareTested": False,
     }

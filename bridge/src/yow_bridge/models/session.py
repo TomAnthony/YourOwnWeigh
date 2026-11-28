@@ -267,15 +267,18 @@ class ScaleSession:
         if self.model == "WBS05S":
             # v100 adds WPP command 0x170 (owner server read/write): the injected
             # handler writes the host into DBLIB item 2, which the stock URL
-            # builder already reads, so no DNS redirect is needed. The scale syncs
-            # over its HTTPS path (the TLS/cert patches accept the YOW server
-            # certificate), so only https is offered. owner_firmware=(100,) gates
-            # server configuration to the YOW firmware. See firmware/wbs05s.
+            # builder already reads, so no DNS redirect is needed. A small URL-scheme
+            # hook makes the stored transport select the builder's "http://" format
+            # (the stock builder supports it; every stock call site passes https), and
+            # the stock URL parser then clears the TLS flag and defaults to port 80.
+            # https stays the default (the TLS/cert patches accept the YOW server
+            # certificate). owner_firmware=(100,) gates server configuration to the
+            # YOW firmware. See firmware/wbs05s.
             owner = version in self.spec.owner_firmware
             known = version in self.spec.known_firmware
             return dict(
                 ota=known, serverRead=owner, serverWrite=owner,
-                serverTransports=["https"] if owner else [],
+                serverTransports=["http", "https"] if owner else [],
                 hostnameMaxBytes=self.spec.hostname_limit,
                 wifiWrite=known, wifiRead="ssid-only" if known else False,
                 wifiConnectionResult="device-reported" if known else False,
