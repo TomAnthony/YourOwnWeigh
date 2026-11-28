@@ -25,7 +25,7 @@ RELEASES = {
     # scale is distinguishable from stock. Generated from stock by apply(); stock
     # is not on a public CDN, so the cache is seeded locally. Awaits the first
     # hardware test. See firmware/wbs05s and issue #19.
-    "WBS05S": (100, "899bc1c3cfb65fea47d16050909ad9e7744690f66bff82c931a4efb838f855de"),
+    "WBS05S": (100, "7393fffea02444c33556bebf99b8f4cee2ad64bbb0eb1f1fa1a5ef27fb979815"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),

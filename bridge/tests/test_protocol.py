@@ -366,6 +366,46 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError):
             await transport.session.set_server("scale.example.net", "https")
 
+    async def test_wbs05s_ota_install_streams_reviewed_frames(self):
+        # WBS05S has no OTA transport of its own: it rides the shared WPP OTA
+        # flow (START 0x401 with a destination byte + length, 0x402 window acks,
+        # 0x403 complete) that WBS06/WBS05 use. This locks that install() for a
+        # WBS05S scale emits exactly that sequence; the only unproven piece is
+        # that stock 171 answers it on hardware.
+        transport = MockTransport("WBS06")
+        transport.identity_only = True
+        transport.wpp_profile = "WBS05S"
+        frame = probe("WBS06", name="Body+", boot=8, firmware=171)
+        with patch(__name__ + ".probe", return_value=frame):
+            identity = await transport.session.probe()
+        self.assertTrue(identity["capabilities"]["ota"])
+        before = len(transport.sent)  # 0x101 probe + 0x155 MTU exchange
+        self.assertEqual(before, 2)
+
+        image = bytes(range(256)) * 7 + b"\xa5" * 40  # 1832 B, not chunk-aligned
+        progress = []
+        result = await transport.session.install(image, lambda *p: progress.append(p))
+
+        self.assertTrue(result["transferred"])
+        self.assertFalse(result["runningFirmwareConfirmed"])
+        self.assertTrue(transport.session.ota_started)
+        self.assertEqual(progress[0], ("starting", 0, len(image)))
+        self.assertEqual(progress[-1], ("transfer_complete", len(image), len(image)))
+        # START carries destination byte 0x00 (updater selects the slot) and a
+        # big-endian length — never a raw slot address.
+        self.assertEqual(
+            transport.sent[before],
+            encode(0x401, tlv(0x401, b"\x00" + struct.pack(">I", len(image)))),
+        )
+        # Payload honours the negotiated packet size (mock offers 64) and
+        # reassembles to the exact image, with a short final chunk.
+        chunks = transport.sent[before + 1:]
+        self.assertTrue(all(1 <= len(c) <= 64 for c in chunks))
+        self.assertEqual(max(len(c) for c in chunks), 64)
+        self.assertEqual(len(chunks[-1]), len(image) % 64)
+        self.assertEqual(b"".join(chunks), image)
+        self.assertEqual(transport.total, len(image))
+
     async def test_wbs13_stock_identity_enables_only_update(self):
         transport = MockTransport("WBS06")
         transport.identity_only = True
