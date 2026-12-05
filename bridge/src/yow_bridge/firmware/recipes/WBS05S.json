@@ -7,7 +7,7 @@
   "sourceSize": 983600,
   "outputSize": 987696,
   "sourceSha256": "70cba1120995f65ff2d2efb7a7b2aae397b759632fd16ec666403a1de917df2a",
-  "outputSha256": "a74b4051bf3e63271fdf6b4b485bd809a0fa552e43550eb4f0a147837f22060c",
+  "outputSha256": "20c3d5114c87c3dee45978c3215084fadc4be3302b43408112e46cf4c2ad453b",
   "url": "http://cdnfw.withings.net/wbs05s/wbs05s_171_jm1oTs.bin",
   "expansionAt": 481832,
   "expansionSize": 4096,
@@ -29,7 +29,7 @@
       "offset": 16,
       "length": 5,
       "beforeSha256": "d6f485b89b32cf94af0939b093f3099060d6989feef9ce1368c753bdf4d5dee7",
-      "hex": "c4549fd664"
+      "hex": "81ec5efe64"
     },
     {
       "offset": 29,
@@ -59,13 +59,25 @@
       "offset": 100,
       "length": 4,
       "beforeSha256": "51e6d2f6b95a2d2a76e9a97846b2c72561200f86872249ffd136c68152ae3e6d",
-      "hex": "13c0043f"
+      "hex": "ace13db7"
     },
     {
       "offset": 131486,
       "length": 4,
       "beforeSha256": "243565b8b398efab4158878a57ed6c81e25d8220de2055bbcc357f58319de241",
       "hex": "56f051fb"
+    },
+    {
+      "offset": 167980,
+      "length": 2,
+      "beforeSha256": "c0342e589e84e980532d6b9c1f988801d4bfddec72cb4b829af39f0daa90862b",
+      "hex": "7047"
+    },
+    {
+      "offset": 169664,
+      "length": 4,
+      "beforeSha256": "1c2c018169c2402207ac211d600f215551d0f9b2145e25fde1949603704ca249",
+      "hex": "00bf00bf"
     },
     {
       "offset": 194892,
