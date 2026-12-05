@@ -209,16 +209,17 @@ connection to Withings with these changes.
 
 ## Hardware status
 
-- **Confirmed on hardware, with an earlier v100 build that had no setup-window
-  gate or HTTPS port:** the `0x170` owner write and readback over BLE, and a
-  weigh-in synced to a YOW server over plain HTTP.
+- **Confirmed on hardware, with this exact image (SHA-256 `8f38f25f…`, app CRC
+  `41df5d34`):** OTA from the earlier v100 build, the scale rebooting into it,
+  the `0x170` owner write and readback over BLE under the setup-window gate,
+  and a weigh-in synced to a YOW server over plain HTTP.
 - **Confirmed (packet capture, earlier build):** the Ed25519-only ClientHello.
-- **Not yet tested on hardware:** everything else in the image in the table above,
-  including HTTPS, the setup-window gate, plain HTTP through the new receive path
-  and an update from the earlier v100 build. This image needs a fresh OTA and
-  re-test: owner write in setup mode, readback, then a weigh-in sync.
+- **Not yet tested on hardware:** HTTPS, and whether the startup screen shows
+  the replaced bitmap (not yet visually checked after this OTA).
 - Every build reports firmware **100**, so the version alone does not show which
-  one is running; compare the application CRC-32.
+  one is running; compare the application CRC-32. The bridge does not expose a
+  way to read it back over BLE, so this only distinguishes builds you still
+  have the files for.
 - The web app preselects HTTP until an HTTPS sync is confirmed on hardware.
 
 ## Build and verify
