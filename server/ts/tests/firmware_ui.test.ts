@@ -286,7 +286,7 @@ test("WBS05S is labeled and preselects HTTP without overriding a later choice", 
   get("server-transport").value = "https";
   connect({ ...device, capabilities });
   assert.equal(get("server-transport").value, "http");
-  assert.match(get("host-limits").textContent, /HTTPS Sync Is Not Yet Working/);
+  assert.match(get("host-limits").textContent, /HTTPS Sync Is Not Yet Tested/);
   get("server-transport").value = "https";
   connect({ ...device, capabilities });
   assert.equal(get("server-transport").value, "https", "Keep the user's choice");

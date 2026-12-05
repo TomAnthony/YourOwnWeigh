@@ -1,9 +1,9 @@
 # WBS05S / Body+ (bootloader 8) v171 analysis
 
 **Assessment: the WBS05S supports the same owner-server mechanism as the other
-YOW models, over plain HTTP.** The v100 candidate here adds the Bluetooth
-command that points the scale at a YOW server. HTTPS sync does not work yet (see
-[HTTPS](#https-does-not-work-yet)).
+YOW models.** The v100 candidate here adds the Bluetooth command that points the
+scale at a YOW server, over plain HTTP or HTTPS. HTTPS is tested only in
+emulation so far (see [HTTPS](#https)).
 
 ## Exact stock image
 
@@ -80,8 +80,9 @@ At this base each URL/host string has exactly one literal-pool reference.
 ## The v100 candidate
 
 A single 4 KiB application extension (inserted at the app end, container
-`0x75a28`) carrying `owner_wpp_170`, `owner_scheme_flag` and two trampolines, plus
-the existing TLS/cert patches and the 171→100 version remap.
+`0x75a28`) carrying `owner_wpp_170`, `owner_scheme_flag`, two trampolines and the
+[HTTPS](#https) adapters, plus a few patches to the stock TLS code and the
+171→100 version remap.
 
 **Dispatcher hook.** The trampoline replaces two register moves at the
 dispatch choke point `0x080338e4` with a branch. For `0x170` it calls the handler
@@ -111,11 +112,12 @@ model.
 
 | Property | Candidate |
 | --- | --- |
-| Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` |
+| Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` (default `--output`) |
 | Version | 100 (section record, app tail, relocated tail) |
 | Length | 987,696 bytes (983,600 stock + 4,096 extension) |
-| SHA-256 | `ae78e8863ef5ae8fef4dced31345eb1ab4f6f9346a4b8c9c1b5ed7def48ac484` |
-| Extension used / free | 3,436 / 656 bytes |
+| SHA-256 | `a74b4051bf3e63271fdf6b4b485bd809a0fa552e43550eb4f0a147837f22060c` |
+| Application CRC-32 | `d69f54c4` |
+| Extension used / free | 3,702 / 390 bytes |
 | Compilation | Apple Clang 17.0.0, Cortex-M4 Thumb, soft ABI, `-Oz` |
 
 The bundled [`WBS05S.json`](../../../bridge/src/yow_bridge/firmware/recipes/WBS05S.json)
@@ -124,58 +126,77 @@ recipe reproduces this image through the normal bridge engine: it inserts the
 **Body+ (WBS05S)** in Firmware Bridge, generate, flash with `FLASH`, then, with
 the scale in setup mode, use **Save Server On Scale** with **HTTP**. The server
 must accept plain HTTP on port 80 for that hostname. HTTP sync is not encrypted:
-anyone on the network path can read and alter it.
+anyone on the network path can read and alter it. Selecting **HTTPS** instead
+uses port 443 and is not yet tested on hardware.
 
-## HTTPS does not work yet
+## HTTPS
 
-Do not select HTTPS. Two independent obstacles remain:
+Ported from WBS13 v1311, whose TLS client matches this one: the same one-scheme
+writer, `max_fragment_length` check, record reader limit and receive call.
 
-1. **ClientHello offers Ed25519 only.** A packet capture showed TLS 1.3,
-   `TLS_CHACHA20_POLY1305_SHA256`, x25519, `max_fragment_length` 512 and a
-   `signature_algorithms` list of ed25519 only. A server with an ECDSA or RSA
-   certificate (including Cloudflare) answers with `handshake_failure` (alert
-   40). By disassembly, the writer at `0x0803bb02` appends that single scheme.
-2. **The root-CA check is still active.** By disassembly, HTTPS client
-   initialisation installs a certificate verifier (`0x0801ec60`, called from
-   `0x0804b714`) that checks the chain against a built-in root CA, and the call
-   at `0x0803d37a` is not patched. A YOW server's certificate is therefore
-   expected to be rejected **even with an Ed25519 key**. This has not been tested
-   against a server.
+Stock v171 cannot use an ordinary server: its ClientHello offers Ed25519 only (a
+packet capture shows this and `max_fragment_length` 512), it checks the server
+chain against a built-in root CA, it aborts if the server ignores the fragment
+request, and its HTTP reader rejects records above 534 bytes.
 
-The TLS patches in this image skip the `CertificateVerify` check and raise the
-record limit; on their own they do not make HTTPS usable. The rest of this
-section is read in disassembly; no port has been built or run.
+| Change | Address | Applies |
+| --- | --- | --- |
+| Offer 13 signature schemes instead of Ed25519 | writer `0x0803bb02` | always |
+| Accept a declined `max_fragment_length` | `0x0803d0f4` | always |
+| Encrypted-record limit 800 → 4096 | `0x0803d70e`, `0x0803d78a` | always |
+| Reader limit 534 → 4101, with a 4,352-byte staging buffer | `0x0804bb88`, call at `0x08024136` | always (the buffer serves plain HTTP too) |
+| Do not install the root-CA verifier or factory client identity | call at `0x0804b71e` | owner HTTPS only |
+| Accept a non-Ed25519 `CertificateVerify` scheme | `0x0803d4f8` | only without a verifier |
 
-For any server, a port needs:
+"Owner HTTPS only" means a consistent owner record selects https and DBLIB item 2
+still equals its host. In every other case the stock chain check, signature check
+and client identity are in place.
 
-- WBS05's signature-scheme list in place of the single-scheme writer at
-  `0x0803bb02`;
-- a skip of the certificate callback at `0x0803d37a`.
+**Owner HTTPS encrypts but does not authenticate the server**, as on the other
+YOW models: no chain, host name or `CertificateVerify` signature is checked.
+Someone who can redirect the scale's traffic can pose as the server.
 
-For a server that does not accept `max_fragment_length` (Go's `crypto/tls`, and
-so Traefik and Caddy, has no support for it), it also needs:
+### Limits
 
-- acceptance of the declined extension (check at `0x0803d0f4`);
-- larger records on the HTTP receive path. The stock reader at `0x0804bb60`
-  rejects any record longer than 534 bytes including its 5-byte header
-  (`Record too big !`). It rejects rather than overruns, so WBS05's
-  `tls_http_read.c`, written for a different reader, cannot be reused unchanged.
+- Each TLS record, with its overhead, is limited to 4096 bytes. A server without
+  fragment support must keep the certificate message and each reply record under
+  that. Go servers send larger records as a connection goes on, so a reply much
+  over 4 KB can fail with `Record too big !`. A 3,900-byte reply passed. The
+  sizes of real YOW server replies have not been measured against this limit.
+- In emulation the client's heap allocations peaked at about 11 KB with a server
+  that ignores the fragment request (8 KB with one that honours it). The free
+  heap on the scale is unknown.
 
-The handshake loop at `0x0804b9c8` passes input to picotls in chunks of up to 534
-bytes, so that buffer does not limit the size of handshake records.
+### What was tested
+
+`test_tls.py` runs the patched firmware's own connect, TLS, send, receive and
+HTTP parsing code in an emulator against servers on this computer:
+
+- Go's `crypto/tls` (the TLS library in Traefik and Caddy) with ECDSA, RSA and
+  Ed25519 self-signed certificates, and OpenSSL with an ECDSA one;
+- replies up to 3,900 bytes, connection reuse, and data delivered a byte at a time;
+- plain HTTP through the new receive path;
+- rejection of the same server with no saved server, an http record or a stale
+  record, and by stock firmware.
+
+Removing any one of the changed sites made at least one case fail. Sockets, DNS,
+heap, random numbers and the settings database are stand-ins. Not tested: the
+scale itself, Traefik or Cloudflare, a CA-issued certificate chain, and a
+connection to Withings with these changes.
 
 ## Hardware status
 
 - **Confirmed on hardware, with an earlier v100 build that had no setup-window
-  gate:** the `0x170` owner write and readback over BLE, and a weigh-in synced to
-  a YOW server over plain HTTP.
-- **Confirmed (packet capture):** the ClientHello contents listed above.
-- **Not yet tested on hardware:** the setup-window gate, the image in the table
-  above, an update from the earlier v100 build to this one, and the HTTP
-  preselection in the web app with a real scale. This image needs a fresh OTA and
-  re-test (owner write in setup mode, readback, HTTP weigh-in sync).
-- Both the earlier and the current build report firmware **100**, so the version
-  alone does not show which one is running.
+  gate or HTTPS port:** the `0x170` owner write and readback over BLE, and a
+  weigh-in synced to a YOW server over plain HTTP.
+- **Confirmed (packet capture, earlier build):** the Ed25519-only ClientHello.
+- **Not yet tested on hardware:** everything else in the image in the table above,
+  including HTTPS, the setup-window gate, plain HTTP through the new receive path
+  and an update from the earlier v100 build. This image needs a fresh OTA and
+  re-test: owner write in setup mode, readback, then a weigh-in sync.
+- Every build reports firmware **100**, so the version alone does not show which
+  one is running; compare the application CRC-32.
+- The web app preselects HTTP until an HTTPS sync is confirmed on hardware.
 
 ## Build and verify
 
@@ -185,6 +206,7 @@ From the repository root, with the stock package downloaded as above:
 python3 -m venv local/.venv
 local/.venv/bin/pip install -r firmware/wbs05s/v171/requirements.txt
 local/.venv/bin/python firmware/wbs05s/v171/test_owner_target.py local/firmware/wbs05s/wbs05s_171_jm1oTs.bin
+local/.venv/bin/python firmware/wbs05s/v171/test_tls.py
 local/.venv/bin/python firmware/wbs05s/v171/build.py --source local/firmware/wbs05s/wbs05s_171_jm1oTs.bin --check-only
 YOW_TEST_FIRMWARE_DIR="$PWD/local/firmware" PYTHONPATH=bridge/src local/.venv/bin/python -m unittest bridge.tests.test_firmware
 ```
@@ -205,8 +227,9 @@ no-deferred-reply sentinel and resume target, and the scheme hook (register/stac
 discipline, stale-record fallbacks). It does not emulate Bluetooth, the setup-mode
 runner or networking. `build.py` asserts the stock preimage, recomputes the
 container CRCs, and requires the bridge inspector to classify the result as v100.
-Clang is needed only for the maintainer build; end users apply the portable recipe
-with no compiler.
+`test_tls.py` needs the `openssl` command, and `go` for the cases without
+fragment support (they are skipped without it). Clang is needed only for the
+maintainer build; end users apply the portable recipe with no compiler.
 
 Addresses above are runtime addresses. For the application, container file
 offset = runtime address − `0x08004000` + `0x68`.

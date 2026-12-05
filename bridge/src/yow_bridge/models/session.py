@@ -271,11 +271,9 @@ class ScaleSession:
             # scale's setup window. A URL-scheme hook lets the stored transport
             # select the builder's "http://" format; every stock call site passes
             # https.
-            # HTTP is the default. HTTPS sync does not work yet: the scale only
-            # advertises Ed25519 signatures, and the stock root-CA certificate
-            # check is not patched, so a YOW server's certificate is expected to
-            # be rejected even with an Ed25519 key. owner_firmware=(100,) gates
-            # server configuration to the YOW firmware. See firmware/wbs05s.
+            # HTTP is preselected until an HTTPS sync has been confirmed on
+            # hardware (HTTPS is only tested in emulation). owner_firmware=(100,)
+            # gates server configuration to the YOW firmware. See firmware/wbs05s.
             owner = version in self.spec.owner_firmware
             known = version in self.spec.known_firmware
             return dict(
