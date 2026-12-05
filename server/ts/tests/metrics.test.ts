@@ -107,11 +107,11 @@ async function harness(model = "WBS13") {
   const device = {
     format: "YOW-BLE-device-v1",
     model,
-    name: model === "WBS05" ? "Body+" : "Body Smart",
+    name: model.startsWith("WBS05") ? "Body+" : "Body Smart",
     mac: MAC,
     session_secret: SECRET,
     hardware_version: 0xffffff,
-    bootloader_version: model === "WBS05" ? 6 : 2,
+    bootloader_version: { WBS05: 6, WBS05S: 8 }[model] ?? 2,
     firmware_version: 100,
     rescue_version: 0xffffff,
     captured_at: Math.floor(Date.now() / 1000),
@@ -332,9 +332,14 @@ test("numeric named metrics preserve legacy weights and omit missing or segmente
   );
 });
 
-test("WBS05 imports local users, serves its display profile and accepts grouped weight/composition readings", async () => {
-  const h = await harness("WBS05");
+// WBS05S is the same Body+ product, so it shares WBS05's server branches. Its own
+// serializer has not been emulated; the /measure values below are assumed to match.
+for (const model of ["WBS05", "WBS05S"]) test(`${model} imports local users, serves its display profile and accepts grouped weight/composition readings`, async () => {
+  const h = await harness(model);
   try {
+    // Enrollment defaults: ordinary features, Celsius and kilograms.
+    const row = (await h.db.prepare("SELECT * FROM scales WHERE id=?").bind(h.scaleId).first<any>())!;
+    assert.deepEqual([row.model, row.feature_mask, row.temp_code, row.weight_code], [model, 3, 11, 1]);
     const page = await (await h.web("/scales")).text();
     assert.match(page, /Users On This Scale/);
     assert.doesNotMatch(page, /Finish Device Import|Import Users From Withings/);

@@ -272,6 +272,32 @@ test("WBS05 candidate is labeled, uses FLASH, and allows enrollment", async () =
   assert.equal(commands[0].parameters.confirmation, "FLASH");
 });
 
+test("WBS05S is labeled and preselects HTTP without overriding a later choice", async () => {
+  assert.match(firmwareWorkspace("test"), /value="WBS05S">Body\+ \(WBS05S\)/);
+  const { get, device, emit } = browser("known_release", "WBS05S", "candidate");
+  assert.match(get("generate-firmware").textContent, /Body\+ \(WBS05S\)/);
+  const capabilities = {
+    ota: true, enrollment: true, serverWrite: true,
+    serverTransports: ["http", "https"], serverTransportDefault: "http",
+  };
+  const connect = (next: any) => emit({ kind: "connection", connected: true, snapshot: {
+    state: next ? "connected" : "disconnected", device: next,
+  } });
+  get("server-transport").value = "https";
+  connect({ ...device, capabilities });
+  assert.equal(get("server-transport").value, "http");
+  assert.match(get("host-limits").textContent, /HTTPS Sync Is Not Yet Working/);
+  get("server-transport").value = "https";
+  connect({ ...device, capabilities });
+  assert.equal(get("server-transport").value, "https", "Keep the user's choice");
+  connect(null);
+  connect({ ...device, capabilities });
+  assert.equal(get("server-transport").value, "http");
+  connect({ ...device, model: "WBS05", capabilities: { ota: true, serverTransports: ["http", "https"] } });
+  assert.equal(get("server-transport").value, "https", "Other models keep HTTPS");
+  assert.doesNotMatch(get("host-limits").textContent, /HTTPS Sync/);
+});
+
 for (const simulated of [true, false]) {
   for (const [selected, family] of [
     ["WBS06", "ble"],
