@@ -21,14 +21,14 @@ RELEASES = {
     # Body+ v100: pinned OTA candidate, awaiting the first hardware test.
     "WBS05": (100, "0fb9543739ca4c17eadcb2225ae3b1ee0d48b136bdf57507b1f9c2206ed1b483"),
     # Later Body+ (bootloader 8, stock fw 171) on its own container. v100 applies
-    # the TLS patch set, remaps the version to 100 and adds one 4 KiB application
-    # extension: WPP command 0x170 (owner server read/write, writes gated on the
-    # setup window) and a URL-scheme hook that lets a stored "http" owner record
-    # select plain HTTP. HTTPS sync does not work yet. Generated from the public
-    # CDN stock. This exact image is not yet hardware-tested; an earlier image
-    # without the setup-window gate passed owner write/readback and an HTTP
+    # owner HTTPS support (ported from WBS13), remaps the version to 100 and adds
+    # one 4 KiB application extension: WPP command 0x170 (owner server read/write,
+    # writes gated on the setup window) and a URL-scheme hook that lets a stored
+    # "http" owner record select plain HTTP. Generated from the public CDN stock.
+    # This exact image is not yet hardware-tested; an earlier image without the
+    # setup-window gate or the HTTPS port passed owner write/readback and an HTTP
     # weigh-in sync. See firmware/wbs05s and #19.
-    "WBS05S": (100, "ae78e8863ef5ae8fef4dced31345eb1ab4f6f9346a4b8c9c1b5ed7def48ac484"),
+    "WBS05S": (100, "a74b4051bf3e63271fdf6b4b485bd809a0fa552e43550eb4f0a147837f22060c"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),
