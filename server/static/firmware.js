@@ -116,6 +116,7 @@
   ];
   const SCALE_LABELS = { WBS06: "Body (WBS06)", WBS03: "WS-30 (WBS03)", WBS02: "WS-50 (WBS02)", WBS13: "Body Smart (WBS13)", WBS04: "Body Cardio (WBS04)", WBS05: "Body+ (WBS05)", WBS05S: "Body+ (WBS05S)" };
   const CLASSIC = new Set(["WBS03", "WBS02"]);
+  let transportDefaultedFor = null;
   const label = (model) => SCALE_LABELS[model] || "WBS06";
   const uuid = () => crypto.randomUUID();
   const model = () => snapshot.device?.model || $("scale-model").value;
@@ -273,10 +274,21 @@
     const limit = caps.hostnameMaxBytes || (CLASSIC.has(model()) ? 59 : 48);
     $("server-host").maxLength = limit;
     $("host-limits").textContent =
-      `Hostname Or IPv4 Address · Maximum ${limit} ASCII Bytes · No Scheme, Path Or Port`;
+      `Hostname Or IPv4 Address · Maximum ${limit} ASCII Bytes · No Scheme, Path Or Port` +
+      (device?.model === "WBS05S"
+        ? " · HTTPS Sync Is Not Yet Working On This Model · Saving Requires Setup Mode"
+        : "");
     const transports =
       caps.serverTransports ||
       (CLASSIC.has(model()) ? ["http"] : ["http", "https"]);
+    // A model may preselect a transport other than the list's first option
+    // (HTTPS). Apply it once per identified scale so a later choice or a
+    // configuration read is kept, and restore HTTPS after that scale.
+    const preferred = caps.serverTransportDefault;
+    const preferredFor = preferred ? `${device?.model}:${device?.mac}` : null;
+    if (preferredFor !== transportDefaultedFor)
+      $("server-transport").value = preferred || "https";
+    transportDefaultedFor = preferredFor;
     for (const option of $("server-transport").options)
       option.disabled = !transports.includes(option.value);
     if (!transports.includes($("server-transport").value))
