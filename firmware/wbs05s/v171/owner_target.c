@@ -10,10 +10,10 @@
  * https. With https the already-applied TLS/cert patches accept the YOW server
  * certificate.
  *
- * Writes are gated by the dispatcher's authenticated-session check (WPP 0x170 is
- * only reached when the session has completed the factory-secret handshake), so
- * there is no separate physical-setup-window gate like WBS05 — the scale is
- * already set up when YOW points it at a new server. All calls below are pinned
+ * Writes (operations 1-4) require the physical setup window, exactly as on WBS05.
+ * The stock dispatcher alone is not a sufficient gate: it also admits any session
+ * that completed the factory-secret handshake, and that secret is sent over BLE
+ * in the probe reply while the setup window is open. All calls below are pinned
  * to WBS05S v171 application addresses (image base 0x08004000).
  */
 #include <stdint.h>
@@ -26,12 +26,14 @@ enum { MAX_TRANSPORT = 1, DEFAULT_TRANSPORT = 1 };
 
 typedef int (*db_get_t)(uint16_t, void *, uint16_t);
 typedef int (*db_set_t)(uint16_t, const void *, uint16_t);
+typedef int (*setup_state_t)(void);
 typedef void (*reply_init_t)(void *);
 typedef int (*wpp_reply_t)(void *, uint16_t, void *, uint32_t);
 
 /* WBS05S v171 stock helper addresses (Thumb; see constants.py and README.md). */
 #define DB_GET ((db_get_t)0x80211f9)
 #define DB_SET ((db_set_t)0x8021165)
+#define SETUP_STATE ((setup_state_t)0x8010cad) /* 0 while the setup window is open */
 #define REPLY_INIT ((reply_init_t)0x8059acb)
 #define WPP_REPLY ((wpp_reply_t)0x80330e9)
 
@@ -169,7 +171,7 @@ void owner_wpp_170(void *ctx, const uint8_t *payload, uint32_t length) {
         if (operation == 0 && length == 6) {
             status = load_owner(host, &mode, &host_length) ? 0 : 2;
             if (status == 0) response_count = host_length;
-        } else if (operation == 1 && length >= 8) {
+        } else if (operation == 1 && length >= 8 && SETUP_STATE() == 0) {
             uint8_t requested_mode = payload[6];
             uint8_t requested_length = payload[7];
             if (requested_mode <= MAX_TRANSPORT && requested_length <= HOST_MAX &&
@@ -177,6 +179,8 @@ void owner_wpp_170(void *ctx, const uint8_t *payload, uint32_t length) {
                 status = commit_owner((const char *)&payload[8], requested_mode,
                                       requested_length, host, &mode, &host_length);
             if (status == 0) response_count = host_length;
+        } else if (operation >= 1 && operation <= 4 && SETUP_STATE() != 0) {
+            status = 4;
         } else if (operation == 2 && length == 9) {
             stage_record_t stage;
             clear_bytes(&stage, sizeof(stage));

@@ -4,12 +4,13 @@
 Runs the actual compiled ARM with synthetic DBLIB and stock-call stubs, driving
 the same staged-write/read protocol the Python bridge speaks. Covers direct and
 chunked (ATT20) writes, readback, the withings.net guard, and bad input.
-Usage: python test_owner_target.py PATH_TO_STOCK_wbs05s_171.bin
+Usage: python test_owner_target.py [local/firmware/wbs05s/wbs05s_171_jm1oTs.bin]
 """
 from __future__ import annotations
 
 import struct
 import sys
+from pathlib import Path
 
 import constants as C
 from build import build
@@ -22,6 +23,8 @@ from unicorn.arm_const import (
 )
 from codegen import thumb_bl
 
+DEFAULT_SOURCE = (Path(__file__).resolve().parents[3]
+                  / "local/firmware/wbs05s/wbs05s_171_jm1oTs.bin")
 STOP = 0x00000001           # LR sentinel (address 0 is mapped)
 PAYLOAD = 0x20001000
 CTX = 0x20002000
@@ -29,7 +32,10 @@ STACK = 0x2003F000
 
 
 class Rig:
-    def __init__(self, image, meta):
+    def __init__(self, image, meta, setup_state=0):
+        # The stock getter is not stubbed: it runs and reads this RAM word, as on
+        # the scale. 0 = setup window open, 1 = closed (the boot value).
+        self.setup_state = setup_state
         self.handler = meta["handler_va"]
         self.scheme_tramp = meta["scheme_trampoline_va"]
         self.app = bytes(image[C.APP_FILE : C.APP_FILE + C.APP_SIZE + C.EXTRA])
@@ -89,6 +95,7 @@ class Rig:
         uc.mem_map(0x20000000, 0x40000)             # RAM
         uc.mem_write(C.APP_VA, self.app)
         uc.mem_write(PAYLOAD, payload or b"\x00")
+        uc.mem_write(C.SETUP_STATE_RAM, struct.pack("<I", self.setup_state))
         uc.reg_write(UC_ARM_REG_SP, STACK)
         uc.reg_write(UC_ARM_REG_LR, STOP)
         uc.reg_write(UC_ARM_REG_R0, CTX)
@@ -292,10 +299,78 @@ def read_back(rig):
     return host[:total]
 
 
+def setup_gate_static_check(image, source):
+    """Prove the pinned getter is the one the stock code uses as its setup gate."""
+    def at(va, n):
+        off = C.app_offset(va)
+        return bytes(source[off : off + n])
+
+    ram = struct.pack("<I", C.SETUP_STATE_RAM)
+    assert at(C.SETUP_STATE, 12) == bytes.fromhex("014b1868704700bf") + ram
+    assert at(C.SETUP_STATE_SET, 12) == bytes.fromhex("014b1860704700bf") + ram
+    # Boot value from the .data load image: closed.
+    assert struct.unpack("<I", at(C.DATA_LOAD_VA + C.SETUP_STATE_RAM - C.DATA_VA, 4))[0] == 1
+    # The dispatcher (0x8033908) and the probe builder (0x80334da) call the getter;
+    # the setup-mode runner opens the window on entry and closes it on exit.
+    for site in (0x8033908, 0x80334DA):
+        assert at(site, 4) == thumb_bl(site, C.SETUP_STATE), hex(site)
+    for site, value in ((0x8022262, 0), (0x802228E, 1)):
+        assert at(site - 2, 2) == bytes([value, 0x20]), hex(site)  # the runner loads `value` before the setter call
+        assert at(site, 4) == thumb_bl(site, C.SETUP_STATE_SET), hex(site)
+    off = C.app_offset(C.SETUP_STATE)
+    assert image[off : off + 12] == source[off : off + 12]
+    print("PASS setup-state getter/setter bytes, boot value and stock call sites")
+
+
+def setup_gate_check(image, meta):
+    host = b"yow.example.net"
+    writes = {
+        "op1 direct": tlv(1, bytes([1, len(host)]) + host),
+        "op2 begin": tlv(2, bytes([0x42, 1, len(host)])),
+        "op3 data": tlv(3, bytes([0x42, 0, 6]) + host[:6]),
+        "op4 commit": tlv(4, bytes([0x42])),
+    }
+
+    # Closed window: every write operation returns status 4 and stores nothing.
+    # Any non-zero state counts as closed.
+    for state in (1, 2, 0xFFFFFFFF):
+        for label, payload in writes.items():
+            rig = Rig(image, meta, setup_state=state)
+            r = parse(rig.call(payload))
+            assert r["status"] == 4 and r["hostlen"] == 0, (label, state, r)
+            assert rig.dblib == {}, (label, state, rig.dblib)
+    print("PASS closed setup window rejects ops 1-4 with status 4, DBLIB untouched")
+
+    # Open window writes; both read operations keep working after it closes.
+    rig = Rig(image, meta, setup_state=0)
+    r = parse(rig.call(writes["op1 direct"]))
+    assert r["status"] == 0 and rig.dblib[2] == host + b"\x00", r
+    rig.setup_state = 1
+    assert read_back(rig) == host
+    assert parse(rig.call(tlv(0)))["status"] == 0
+    before = dict(rig.dblib)
+    r = parse(rig.call(tlv(1, bytes([0, 9]) + b"evil.host")))
+    assert r["status"] == 4 and rig.dblib == before, (r, rig.dblib)
+    print("PASS open window writes; closed window still reads but cannot overwrite")
+
+    # A transfer staged while open cannot be committed once the window closes.
+    rig = Rig(image, meta, setup_state=0)
+    assert parse(rig.call(writes["op2 begin"]))["status"] == 0
+    for off in range(0, len(host), 6):
+        chunk = host[off : off + 6]
+        assert parse(rig.call(tlv(3, bytes([0x42, off, len(chunk)]) + chunk)))["status"] == 0
+    rig.setup_state = 1
+    r = parse(rig.call(writes["op4 commit"]))
+    assert r["status"] == 4 and 2 not in rig.dblib and 0x1F0 not in rig.dblib, (r, rig.dblib)
+    rig.setup_state = 0
+    assert parse(rig.call(writes["op4 commit"]))["status"] == 0
+    assert rig.dblib[2] == host + b"\x00"
+    print("PASS staged transfer cannot commit after the window closes")
+
+
 def main():
-    source = open(sys.argv[1], "rb").read() if len(sys.argv) > 1 else open(
-        "local/firmware/wbs05s/"
-        "wbs05s_171_jm1oTs.bin", "rb").read()
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_SOURCE
+    source = path.read_bytes()
     image, meta = build(source)
 
     # 1) Staged (ATT20) write of a YOW host over HTTPS, then read it back.
@@ -341,7 +416,11 @@ def main():
     # with the session base (r4 - 0x358), and suppresses the deferred reply.
     trampoline_check(image, meta)
 
-    # 7) URL-scheme hook: emitted bytes, then behaviour through the real trampoline.
+    # 7) Physical setup-window gate on the write operations.
+    setup_gate_static_check(image, source)
+    setup_gate_check(image, meta)
+
+    # 8) URL-scheme hook: emitted bytes, then behaviour through the real trampoline.
     scheme_static_check(image, meta, source)
     scheme_check(image, meta)
 

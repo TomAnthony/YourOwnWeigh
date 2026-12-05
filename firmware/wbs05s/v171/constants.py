@@ -33,6 +33,16 @@ STACK_POINTER = 0x20030000
 # bytes [5 .. length). Confirmed by disassembly; see README.md.
 DB_GET = 0x80211F8
 DB_SET = 0x8021164
+# Setup-state getter: returns the word at SETUP_STATE_RAM. The counterpart of
+# WBS05's 0x1a1b4: the global boots as 1 (.data) and the setup-mode runner at
+# 0x8022234 stores 0 on entry and 1 on exit. 0 therefore means the window is open.
+SETUP_STATE = 0x8010CAC
+SETUP_STATE_SET = 0x8010CB8
+SETUP_STATE_RAM = 0x200005BC
+SETUP_RUNNER = 0x8022234
+# Stock .data load image: RAM DATA_VA.. is copied from DATA_LOAD_VA by 0x8010944.
+DATA_VA = 0x20000448
+DATA_LOAD_VA = 0x807930C
 REPLY_INIT = 0x8059ACA
 WPP_REPLY = 0x80330E8
 REPLY_LEN_OFFSET = 0xC0
