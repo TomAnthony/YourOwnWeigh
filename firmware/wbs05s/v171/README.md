@@ -115,9 +115,9 @@ model.
 | Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` (default `--output`) |
 | Version | 100 (section record, app tail, relocated tail) |
 | Length | 987,696 bytes (983,600 stock + 4,096 extension) |
-| SHA-256 | `a74b4051bf3e63271fdf6b4b485bd809a0fa552e43550eb4f0a147837f22060c` |
-| Application CRC-32 | `d69f54c4` |
-| Extension used / free | 3,702 / 390 bytes |
+| SHA-256 | `20c3d5114c87c3dee45978c3215084fadc4be3302b43408112e46cf4c2ad453b` |
+| Application CRC-32 | `fe5eec81` |
+| Extension used / free | 3,922 / 170 bytes |
 | Compilation | Apple Clang 17.0.0, Cortex-M4 Thumb, soft ABI, `-Oz` |
 
 The bundled [`WBS05S.json`](../../../bridge/src/yow_bridge/firmware/recipes/WBS05S.json)
@@ -147,10 +147,19 @@ request, and its HTTP reader rejects records above 534 bytes.
 | Reader limit 534 → 4101, with a 4,352-byte staging buffer | `0x0804bb88`, call at `0x08024136` | always (the buffer serves plain HTTP too) |
 | Do not install the root-CA verifier or factory client identity | call at `0x0804b71e` | owner HTTPS only |
 | Accept a non-Ed25519 `CertificateVerify` scheme | `0x0803d4f8` | only without a verifier |
+| Disable the server-triggered Wi-Fi firmware download/flash | call at `0x0802d658`, entry `0x0802cfc4` | always |
 
 "Owner HTTPS only" means a consistent owner record selects https and DBLIB item 2
 still equals its host. In every other case the stock chain check, signature check
 and client identity are in place.
+
+The last row is unrelated to owner HTTPS: it is a stock Wi-Fi mechanism, separate
+from the Bluetooth OTA the bridge uses, by which the scale's own factory sync
+session can be told by a server to download and flash a firmware image. It has
+exactly one caller in stock v171 and no other reference (checked by scanning
+every call and every literal pool for its address); this image removes that
+caller and makes the function itself return immediately, so it is dead whichever
+server the scale talks to. Bluetooth OTA is unaffected. As on WBS04/WBS05/WBS06.
 
 **Owner HTTPS encrypts but does not authenticate the server**, as on the other
 YOW models: no chain, host name or `CertificateVerify` signature is checked.
@@ -177,7 +186,9 @@ HTTP parsing code in an emulator against servers on this computer:
 - replies up to 3,900 bytes, connection reuse, and data delivered a byte at a time;
 - plain HTTP through the new receive path;
 - rejection of the same server with no saved server, an http record or a stale
-  record, and by stock firmware.
+  record, and by stock firmware;
+- the server-triggered Wi-Fi firmware download/flash is unreachable both at its
+  one call site and, independently, at its own entry point.
 
 Removing any one of the changed sites made at least one case fail. Sockets, DNS,
 heap, random numbers and the settings database are stand-ins. Not tested: the

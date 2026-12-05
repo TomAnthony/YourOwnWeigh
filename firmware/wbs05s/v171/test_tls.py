@@ -461,6 +461,24 @@ class TLSTests(unittest.TestCase):
                     self.assert_handshake_rejected(scale, scale.request(port, 100))
                     self.assertGreater(scale.identity_calls, 0)
 
+    def test_wifi_flasher_call_site_is_two_nops(self):
+        # The stock call site is a single 4-byte BL; run exactly that many
+        # instructions and check execution falls straight through rather than
+        # branching into the flasher.
+        scale = self.scale()
+        call_site = 0x0802D658
+        scale.uc.emu_start(call_site | 1, 0, count=2)
+        self.assertEqual(scale.uc.reg_read(UC_ARM_REG_PC), call_site + 4)
+
+    def test_wifi_flasher_entry_returns_immediately(self):
+        # The flasher's own entry point, reached only through that one call
+        # site, now returns before its original push{..,lr}/body runs at all.
+        scale = self.scale()
+        sentinel = 0x300
+        scale.uc.reg_write(UC_ARM_REG_LR, sentinel | 1)
+        scale.uc.emu_start(0x0802CFC4 | 1, 0, count=1)
+        self.assertEqual(scale.uc.reg_read(UC_ARM_REG_PC), sentinel)
+
     def test_stock_firmware_cannot_connect(self):
         # Control: the same server and certificate fail without the patches.
         port = self.go_server("ecdsa")
