@@ -275,9 +275,7 @@
     $("server-host").maxLength = limit;
     $("host-limits").textContent =
       `Hostname Or IPv4 Address · Maximum ${limit} ASCII Bytes · No Scheme, Path Or Port` +
-      (device?.model === "WBS05S"
-        ? " · HTTPS Sync Is Not Yet Tested On This Model · Saving Requires Setup Mode"
-        : "");
+      (device?.model === "WBS05S" ? " · Saving Requires Setup Mode" : "");
     const transports =
       caps.serverTransports ||
       (CLASSIC.has(model()) ? ["http"] : ["http", "https"]);

@@ -271,15 +271,16 @@ class ScaleSession:
             # scale's setup window. A URL-scheme hook lets the stored transport
             # select the builder's "http://" format; every stock call site passes
             # https.
-            # HTTP is preselected until an HTTPS sync has been confirmed on
-            # hardware (HTTPS is only tested in emulation). owner_firmware=(100,)
-            # gates server configuration to the YOW firmware. See firmware/wbs05s.
+            # Both transports are confirmed on hardware; no default override
+            # is needed (preselects HTTPS, as WBS05/WBS13 do). owner_firmware=
+            # (100,) gates server configuration to the YOW firmware. See
+            # firmware/wbs05s.
             owner = version in self.spec.owner_firmware
             known = version in self.spec.known_firmware
             return dict(
                 ota=known, serverRead=owner, serverWrite=owner,
                 serverTransports=["http", "https"] if owner else [],
-                serverTransportDefault="http" if owner else None,
+                serverTransportDefault=None,
                 hostnameMaxBytes=self.spec.hostname_limit,
                 wifiWrite=known, wifiRead="ssid-only" if known else False,
                 wifiConnectionResult="device-reported" if known else False,

@@ -367,7 +367,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError):
             await transport.session.set_server("scale.example.net", "https")
 
-    async def test_wbs05s_yow_firmware_enables_server_config_with_http_default(self):
+    async def test_wbs05s_yow_firmware_enables_server_config(self):
         transport = MockTransport("WBS06")
         transport.identity_only = True
         transport.wpp_profile = "WBS05S"
@@ -379,7 +379,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         for key in ("ota", "serverRead", "serverWrite", "wifiWrite", "completeSetup"):
             self.assertTrue(caps[key], key)
         self.assertEqual(caps["serverTransports"], ["http", "https"])
-        self.assertEqual(caps["serverTransportDefault"], "http")
+        self.assertIsNone(caps["serverTransportDefault"])
         self.assertEqual(caps["hostnameMaxBytes"], 48)
 
     async def test_wbs05s_ota_install_streams_reviewed_frames(self):

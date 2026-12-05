@@ -2,8 +2,8 @@
 
 **Assessment: the WBS05S supports the same owner-server mechanism as the other
 YOW models.** The v100 candidate here adds the Bluetooth command that points the
-scale at a YOW server, over plain HTTP or HTTPS. HTTPS is tested only in
-emulation so far (see [HTTPS](#https)).
+scale at a YOW server, over plain HTTP or HTTPS. Both are now confirmed on
+hardware (see [HTTPS](#https)).
 
 ## Exact stock image
 
@@ -107,8 +107,9 @@ load and the flag comparison) becomes a `bl` to a trampoline that calls
 `owner_scheme_flag(flag)`. It returns `0` (so the builder emits `http://…`) only
 when a valid YOW owner record selects http **and** DBLIB item 2 still equals the
 record's host; otherwise it returns the stock flag (https), so a stale or corrupt
-record can never force plaintext. The bridge and web app preselect HTTP for this
-model.
+record can never force plaintext. The bridge and web app preselect HTTPS for
+this model, as for the others; choosing HTTP is still available and is not
+encrypted.
 
 | Property | Candidate |
 | --- | --- |
@@ -124,10 +125,12 @@ The bundled [`WBS05S.json`](../../../bridge/src/yow_bridge/firmware/recipes/WBS0
 recipe reproduces this image through the normal bridge engine: it inserts the
 4 KiB extension and applies the literal writes, with no compiler. Choose
 **Body+ (WBS05S)** in Firmware Bridge, generate, flash with `FLASH`, then, with
-the scale in setup mode, use **Save Server On Scale** with **HTTP**. The server
-must accept plain HTTP on port 80 for that hostname. HTTP sync is not encrypted:
-anyone on the network path can read and alter it. Selecting **HTTPS** instead
-uses port 443 and is not yet tested on hardware.
+the scale in setup mode, use **Save Server On Scale** with **HTTP** or
+**HTTPS**. For HTTP the server must accept plain HTTP on port 80 for that
+hostname, and the sync is not encrypted: anyone on the network path can read
+and alter it. For HTTPS (port 443) the server's certificate is not
+authenticated (see the caveat under [HTTPS](#https)); both are now confirmed
+on hardware.
 
 ## Startup artwork
 
@@ -214,32 +217,32 @@ HTTP parsing code in an emulator against servers on this computer:
 - the server-triggered Wi-Fi firmware download/flash is unreachable both at its
   one call site and, independently, at its own entry point;
 - the startup Hello bitmap is replaced with the WBS06 smiley and its descriptor
-  still points at it; not tested on the scale's own display.
+  still points at it (and the scale's own display shows it; see
+  [Hardware status](#hardware-status)).
 
 Removing any one of the changed sites made at least one case fail. Sockets, DNS,
-heap, random numbers and the settings database are stand-ins. Not tested: the
-scale itself, Traefik or Cloudflare, a CA-issued certificate chain, and a
-connection to Withings with these changes.
+heap, random numbers and the settings database are stand-ins. A real CA-issued
+chain and Traefik are now confirmed on hardware (see Hardware status below).
+Not tested: Cloudflare, and a connection to Withings with these changes.
 
 ## Hardware status
 
-- **Confirmed on hardware, with an earlier image (SHA-256 `8f38f25f…`, app CRC
-  `41df5d34`):** OTA from the prior v100 build, the scale rebooting into it,
-  the `0x170` owner write and readback over BLE under the setup-window gate,
-  and a weigh-in synced to a YOW server over plain HTTP.
+- **Confirmed on hardware, with this exact image (SHA-256 `09522bfa…`, app CRC
+  `b28163be`):** OTA, the scale rebooting into it, the `0x170` owner write and
+  readback over BLE under the setup-window gate, a weigh-in synced to a YOW
+  server over plain HTTP, and — after the 4096→8192 encrypted-record-limit
+  fix above — a weigh-in synced over HTTPS to the same server (Traefik, a
+  real Let's Encrypt chain).
 - **Confirmed (packet capture, earlier build):** the Ed25519-only ClientHello;
-  and, with HTTPS selected, a fatal `record_overflow` alert from the scale on
-  the real server's Certificate record — this is what led to the 4096→8192
-  encrypted-record-limit fix above. Not yet re-tested on hardware with this
-  fix.
-- **Not yet tested on hardware, with this exact image (SHA-256 `09522bfa…`,
-  app CRC `b28163be`):** everything above, plus HTTPS sync with the fix, and
-  whether the startup screen shows the replaced bitmap.
+  and, before the fix, a fatal `record_overflow` alert from the scale on the
+  real server's Certificate record, which is what led to that fix.
+- **Confirmed on hardware:** the startup screen shows the replaced smiley.
 - Every build reports firmware **100**, so the version alone does not show which
   one is running; compare the application CRC-32. The bridge does not expose a
   way to read it back over BLE, so this only distinguishes builds you still
   have the files for.
-- The web app preselects HTTP until an HTTPS sync is confirmed on hardware.
+- The bridge and web app preselect HTTPS for this model, as for the others,
+  now that HTTPS sync is confirmed on hardware.
 
 ## Build and verify
 
