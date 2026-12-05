@@ -143,12 +143,26 @@ Do not select HTTPS. Two independent obstacles remain:
    against a server.
 
 The TLS patches in this image skip the `CertificateVerify` check and raise the
-record limit; on their own they do not make HTTPS usable. A port would need, at
-least, WBS05's signature-scheme list, a skip of the certificate callback, the
-declined max-fragment-length acceptance (check at `0x0803d0f4`) and the
-equivalent of WBS05's TLS receive-staging fix, which has not been located here.
-Do not port the first three without the last: WBS05's stock reader can overrun
-its buffer on large records.
+record limit; on their own they do not make HTTPS usable. The rest of this
+section is read in disassembly; no port has been built or run.
+
+For any server, a port needs:
+
+- WBS05's signature-scheme list in place of the single-scheme writer at
+  `0x0803bb02`;
+- a skip of the certificate callback at `0x0803d37a`.
+
+For a server that does not accept `max_fragment_length` (Go's `crypto/tls`, and
+so Traefik and Caddy, has no support for it), it also needs:
+
+- acceptance of the declined extension (check at `0x0803d0f4`);
+- larger records on the HTTP receive path. The stock reader at `0x0804bb60`
+  rejects any record longer than 534 bytes including its 5-byte header
+  (`Record too big !`). It rejects rather than overruns, so WBS05's
+  `tls_http_read.c`, written for a different reader, cannot be reused unchanged.
+
+The handshake loop at `0x0804b9c8` passes input to picotls in chunks of up to 534
+bytes, so that buffer does not limit the size of handshake records.
 
 ## Hardware status
 
