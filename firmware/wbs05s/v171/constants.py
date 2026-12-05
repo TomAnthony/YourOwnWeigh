@@ -96,6 +96,16 @@ OFF_WIFI_START = 0x40
 OFF_BT_START = 0x54
 OFF_HEADER_CRC = 0x64
 
+# Startup "Hello" bitmap, same 148-byte / 37x26 / page-addressed layout and
+# descriptor format as WBS06/WBS05 (byte-identical stock bitmap, confirmed by
+# hash). Found by scanning the app for the exact stock bitmap bytes and for
+# the (37, 26, 0, 0) descriptor whose trailing pointer word resolves to it.
+FACE_BITMAP_VA = 0x8077803
+FACE_DESCRIPTOR_VA = 0x8062840
+FACE_SIZE = 148
+HELLO_SHA256 = "58e2390d0f826fd2dbe96887e2583b5083c425bb280ba958f0d25bf82716c059"
+SMILEY_SHA256 = "dbdadf39ed8c6ad8f0b5abe8dfcb8ff79626dda8925091f20cee603e4e2b23a8"
+
 # Owner HTTPS, ported from WBS13 v1311 (see README.md). Runtime address ->
 # (stock bytes, replacement). These apply to every TLS connection.
 TLS_STATIC_PATCHES = {

@@ -7,7 +7,7 @@
   "sourceSize": 983600,
   "outputSize": 987696,
   "sourceSha256": "70cba1120995f65ff2d2efb7a7b2aae397b759632fd16ec666403a1de917df2a",
-  "outputSha256": "20c3d5114c87c3dee45978c3215084fadc4be3302b43408112e46cf4c2ad453b",
+  "outputSha256": "8f38f25fdb48a090ba0ae8d806ab282b6219344f3c75cd7e0356bb033c3b5498",
   "url": "http://cdnfw.withings.net/wbs05s/wbs05s_171_jm1oTs.bin",
   "expansionAt": 481832,
   "expansionSize": 4096,
@@ -29,7 +29,7 @@
       "offset": 16,
       "length": 5,
       "beforeSha256": "d6f485b89b32cf94af0939b093f3099060d6989feef9ce1368c753bdf4d5dee7",
-      "hex": "81ec5efe64"
+      "hex": "345ddf4164"
     },
     {
       "offset": 29,
@@ -59,7 +59,7 @@
       "offset": 100,
       "length": 4,
       "beforeSha256": "51e6d2f6b95a2d2a76e9a97846b2c72561200f86872249ffd136c68152ae3e6d",
-      "hex": "ace13db7"
+      "hex": "4e93790d"
     },
     {
       "offset": 131486,
@@ -150,6 +150,120 @@
       "length": 2,
       "beforeSha256": "e36bf94ffe773a72f9519d2ace5e844289c64ca5f21d64369720611484619581",
       "hex": "0509"
+    },
+    {
+      "offset": 473196,
+      "length": 3,
+      "beforeSha256": "e521e3a01be9ff86884154f13a3b6beaecef51eff7ce3fce2ccb070d6172d350",
+      "hex": "000000"
+    },
+    {
+      "offset": 473200,
+      "length": 3,
+      "beforeSha256": "e521e3a01be9ff86884154f13a3b6beaecef51eff7ce3fce2ccb070d6172d350",
+      "hex": "000000"
+    },
+    {
+      "offset": 473205,
+      "length": 1,
+      "beforeSha256": "c555eab45d08845ae9f10d452a99bfcb06f74a50b988fe7e48dd323789b88ee3",
+      "hex": "00"
+    },
+    {
+      "offset": 473207,
+      "length": 3,
+      "beforeSha256": "334f38f6b429d2a273c2e2befc1088c3ced8e37c4793bf5a2a2fb0af812eb258",
+      "hex": "f00f00"
+    },
+    {
+      "offset": 473211,
+      "length": 3,
+      "beforeSha256": "334f38f6b429d2a273c2e2befc1088c3ced8e37c4793bf5a2a2fb0af812eb258",
+      "hex": "fc3f00"
+    },
+    {
+      "offset": 473215,
+      "length": 3,
+      "beforeSha256": "334f38f6b429d2a273c2e2befc1088c3ced8e37c4793bf5a2a2fb0af812eb258",
+      "hex": "fe7f00"
+    },
+    {
+      "offset": 473219,
+      "length": 11,
+      "beforeSha256": "989c7e893fd455bd06bb46ee84300c306640eafd9a11f69ffd8656373a0b1207",
+      "hex": "fe7f0000ffff1800ffff38"
+    },
+    {
+      "offset": 473231,
+      "length": 3,
+      "beforeSha256": "709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c",
+      "hex": "ffff70"
+    },
+    {
+      "offset": 473235,
+      "length": 24,
+      "beforeSha256": "12de2a2f954442a243999d2d3f29a7b2963eadc0a41b7338e33b108351e263f1",
+      "hex": "fe7f6000fe7fe000fc3fc000f00fc0010000800100008001"
+    },
+    {
+      "offset": 473260,
+      "length": 3,
+      "beforeSha256": "ae2674ee27416f6b462e52c94ff6ffd5b6a53da2ef55893ab1d66039925473dc",
+      "hex": "008001"
+    },
+    {
+      "offset": 473264,
+      "length": 3,
+      "beforeSha256": "b12824deffc417e25444441b13a21a2bb80b1786adb751044240eccb17c5a231",
+      "hex": "008003"
+    },
+    {
+      "offset": 473268,
+      "length": 16,
+      "beforeSha256": "808567f55842efffb60446ec3c0964e0cbe53487c747356ac21bdc03a5b009db",
+      "hex": "00800300008003000080010000800100"
+    },
+    {
+      "offset": 473285,
+      "length": 9,
+      "beforeSha256": "8bb541b1a38fd15386dca0fb60328c97766b19b585e60fcd740378c6cd740480",
+      "hex": "8001f00fc001fc3fc0"
+    },
+    {
+      "offset": 473295,
+      "length": 11,
+      "beforeSha256": "6585275fbf48d1ad3abe7019293e044d26fb7546edede2fdad77e1246fc69472",
+      "hex": "fe7fe000fe7f6000ffff70"
+    },
+    {
+      "offset": 473307,
+      "length": 3,
+      "beforeSha256": "070b13c004e9475fa155cd84d90de9f87db1b7dea6707329638a6ce66043d246",
+      "hex": "ffff38"
+    },
+    {
+      "offset": 473311,
+      "length": 20,
+      "beforeSha256": "3d8e7b18e3deb2e2a899e88f9259f948f154641daf10cfc4a60ccb628a7c8fb0",
+      "hex": "ffff1800fe7f0000fe7f0000fc3f0000f00f0000"
+    },
+    {
+      "offset": 473333,
+      "length": 2,
+      "beforeSha256": "b7586d310e5efb1b7d10a917ba5af403adbf54f4f77fe7fdcb4880a95dac7e7e",
+      "hex": "0000"
+    },
+    {
+      "offset": 473337,
+      "length": 2,
+      "beforeSha256": "c2ce72fcaccf106e961feedac534ff8e74f196b818a0a02d608b5b781c3750d5",
+      "hex": "0000"
+    },
+    {
+      "offset": 473341,
+      "length": 2,
+      "beforeSha256": "a6c50ec6e4d440537a328c5c1ef6b5c95fc4f8bba86de6ea93dc66cb5a41f782",
+      "hex": "0000"
     },
     {
       "offset": 481828,

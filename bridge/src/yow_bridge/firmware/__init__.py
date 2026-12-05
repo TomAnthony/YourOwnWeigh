@@ -23,14 +23,16 @@ RELEASES = {
     # Later Body+ (bootloader 8, stock fw 171) on its own container. v100 applies
     # owner HTTPS support (ported from WBS13), disables the stock server-triggered
     # Wi-Fi firmware download/flash (as on WBS04/WBS05/WBS06; Bluetooth OTA is a
-    # separate mechanism and unaffected), remaps the version to 100 and adds one
-    # 4 KiB application extension: WPP command 0x170 (owner server read/write,
-    # writes gated on the setup window) and a URL-scheme hook that lets a stored
-    # "http" owner record select plain HTTP. Generated from the public CDN stock.
+    # separate mechanism and unaffected), replaces the startup Hello bitmap with
+    # the WBS06 smiley (as on WBS05), remaps the version to 100 and adds one 4 KiB
+    # application extension: WPP command 0x170 (owner server read/write, writes
+    # gated on the setup window) and a URL-scheme hook that lets a stored "http"
+    # owner record select plain HTTP. Generated from the public CDN stock.
     # This exact image is not yet hardware-tested; an earlier image without the
-    # setup-window gate, the HTTPS port or the OTA-suppression patches passed
-    # owner write/readback and an HTTP weigh-in sync. See firmware/wbs05s and #19.
-    "WBS05S": (100, "20c3d5114c87c3dee45978c3215084fadc4be3302b43408112e46cf4c2ad453b"),
+    # setup-window gate, the HTTPS port, the OTA-suppression patches or the
+    # startup-bitmap swap passed owner write/readback and an HTTP weigh-in sync.
+    # See firmware/wbs05s and #19.
+    "WBS05S": (100, "8f38f25fdb48a090ba0ae8d806ab282b6219344f3c75cd7e0356bb033c3b5498"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),

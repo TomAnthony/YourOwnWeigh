@@ -115,9 +115,9 @@ model.
 | Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` (default `--output`) |
 | Version | 100 (section record, app tail, relocated tail) |
 | Length | 987,696 bytes (983,600 stock + 4,096 extension) |
-| SHA-256 | `20c3d5114c87c3dee45978c3215084fadc4be3302b43408112e46cf4c2ad453b` |
-| Application CRC-32 | `fe5eec81` |
-| Extension used / free | 3,922 / 170 bytes |
+| SHA-256 | `8f38f25fdb48a090ba0ae8d806ab282b6219344f3c75cd7e0356bb033c3b5498` |
+| Application CRC-32 | `41df5d34` |
+| Extension used / free | 3,702 / 390 bytes |
 | Compilation | Apple Clang 17.0.0, Cortex-M4 Thumb, soft ABI, `-Oz` |
 
 The bundled [`WBS05S.json`](../../../bridge/src/yow_bridge/firmware/recipes/WBS05S.json)
@@ -128,6 +128,16 @@ the scale in setup mode, use **Save Server On Scale** with **HTTP**. The server
 must accept plain HTTP on port 80 for that hostname. HTTP sync is not encrypted:
 anyone on the network path can read and alter it. Selecting **HTTPS** instead
 uses port 443 and is not yet tested on hardware.
+
+## Startup artwork
+
+The Hello bitmap at runtime `0x8077803` (file `0x7386b`) is 148 bytes, 37 × 26
+pixels, and matches the WBS06/WBS05 source bitmap exactly (same SHA-256). Its
+descriptor is at `0x8062840` (file `0x5e8a8`): `(37, 26, 0, 0)` followed by a
+pointer word equal to the bitmap's own address. Found by scanning the stock
+app for both the exact bitmap bytes and the descriptor pattern; each is a
+unique match. The build reuses the same-size WBS06 smiley replacement; no
+additional rendering code or expanded artwork storage is necessary.
 
 ## HTTPS
 
@@ -188,7 +198,9 @@ HTTP parsing code in an emulator against servers on this computer:
 - rejection of the same server with no saved server, an http record or a stale
   record, and by stock firmware;
 - the server-triggered Wi-Fi firmware download/flash is unreachable both at its
-  one call site and, independently, at its own entry point.
+  one call site and, independently, at its own entry point;
+- the startup Hello bitmap is replaced with the WBS06 smiley and its descriptor
+  still points at it; not tested on the scale's own display.
 
 Removing any one of the changed sites made at least one case fail. Sockets, DNS,
 heap, random numbers and the settings database are stand-ins. Not tested: the

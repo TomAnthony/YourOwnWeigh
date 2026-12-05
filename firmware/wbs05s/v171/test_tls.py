@@ -510,13 +510,27 @@ class TLSTests(unittest.TestCase):
                     expect = accepted if scheme == 0x0807 or not verifying else rejected
                     self.assertEqual(arrived, [expect])
 
+    def test_startup_face_bitmap_is_replaced(self):
+        import hashlib
+        face_off = C.app_offset(C.FACE_BITMAP_VA)
+        stock_face = self.stock[face_off : face_off + C.FACE_SIZE]
+        built_face = self.image[face_off : face_off + C.FACE_SIZE]
+        self.assertEqual(hashlib.sha256(stock_face).hexdigest(), C.HELLO_SHA256)
+        self.assertEqual(hashlib.sha256(built_face).hexdigest(), C.SMILEY_SHA256)
+        descriptor_off = C.app_offset(C.FACE_DESCRIPTOR_VA)
+        self.assertEqual(
+            self.image[descriptor_off : descriptor_off + 8],
+            struct.pack("<BBBBI", 37, 26, 0, 0, C.FACE_BITMAP_VA),
+        )
+
     def test_only_declared_stock_bytes_change(self):
         allowed = set()
         sites = [(va, len(bytes.fromhex(old))) for va, (old, _) in C.TLS_STATIC_PATCHES.items()]
         sites += [(va, len(bytes.fromhex(old))) for va, old in
                   (C.HOOK_CLIENT_INIT, C.HOOK_HTTP_READ, C.HOOK_CV_SCHEME,
                    (C.WRITER_VA, C.WRITER_EXPECTED))]
-        sites += [(C.DISPATCH_HOOK_VA, 4), (C.SCHEME_HOOK_VA, 4), (APP_TAIL_VA, 4)]
+        sites += [(C.DISPATCH_HOOK_VA, 4), (C.SCHEME_HOOK_VA, 4), (APP_TAIL_VA, 4),
+                  (C.FACE_BITMAP_VA, C.FACE_SIZE)]
         for va, length in sites:
             allowed.update(range(C.app_offset(va), C.app_offset(va) + length))
         changed = {i for i in range(C.APP_FILE, C.APP_END) if self.stock[i] != self.image[i]}

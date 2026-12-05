@@ -29,6 +29,7 @@ from codegen import assemble, compile_c, thumb_bl
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+FACE = ROOT / "firmware/wbs06/v1181/startup_face_37x26.bin"
 sys.path.insert(0, str(ROOT / "bridge/src"))
 from yow_bridge import firmware as fw  # noqa: E402  (bridge inspector = independent check)
 
@@ -85,6 +86,17 @@ def validate_source(data):
         require(offset + len(expected) <= C.APP_END
                 and data[offset : offset + len(expected)] == expected,
                 f"unexpected stock TLS bytes at {va:#x}")
+    descriptor_off = C.app_offset(C.FACE_DESCRIPTOR_VA)
+    require(
+        data[descriptor_off : descriptor_off + 8]
+        == struct.pack("<BBBBI", 37, 26, 0, 0, C.FACE_BITMAP_VA),
+        "stock Hello bitmap descriptor",
+    )
+    face_off = C.app_offset(C.FACE_BITMAP_VA)
+    require(
+        sha(data[face_off : face_off + C.FACE_SIZE]) == C.HELLO_SHA256,
+        "stock Hello bitmap",
+    )
 
 
 def build(source):
@@ -238,6 +250,12 @@ def build(source):
                             (C.HOOK_CV_SCHEME, cv_wrapper_va)):
         patch(va, thumb_bl(va, target))
     patch(C.WRITER_VA, writer)
+
+    face = FACE.read_bytes()
+    require(
+        len(face) == C.FACE_SIZE and sha(face) == C.SMILEY_SHA256, "smiley size/hash"
+    )
+    patch(C.FACE_BITMAP_VA, face)
 
     # Version remap 171 -> 100. The runtime getter reads the original tail
     # (0x75A24, unshifted); the inspector/bootloader read the relocated tail.
