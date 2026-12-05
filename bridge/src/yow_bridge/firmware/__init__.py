@@ -20,17 +20,15 @@ from .. import USER_AGENT
 RELEASES = {
     # Body+ v100: pinned OTA candidate, awaiting the first hardware test.
     "WBS05": (100, "0fb9543739ca4c17eadcb2225ae3b1ee0d48b136bdf57507b1f9c2206ed1b483"),
-    # Later Body+ (bootloader 8, stock fw 171) on its own container. The TLS/cert
-    # patch set remaps the version to 100 (like every other model), and v100 adds
-    # a single 4 KiB application extension carrying WPP command 0x170 (owner server
-    # read/write; writes the host into DBLIB item 2, which the stock URL builder
-    # reads). Generated from the public CDN stock by apply(). The dispatcher hook
-    # hands owner_wpp_170 the WPP session base (dispatcher r4 - 0x358) so its reply
-    # reaches the transmit handle (hardware-confirmed: server write + readback). A
-    # second hook in the stock URL builder lets the stored transport select plain
-    # HTTP; https remains the default. The HTTP path awaits a hardware test.
-    # See firmware/wbs05s and #19.
-    "WBS05S": (100, "090163b083f2a2e78a1f621fdf4933c5cd0c257a7e55d8a4f5ee95b957fed2c5"),
+    # Later Body+ (bootloader 8, stock fw 171) on its own container. v100 applies
+    # the TLS patch set, remaps the version to 100 and adds one 4 KiB application
+    # extension: WPP command 0x170 (owner server read/write, writes gated on the
+    # setup window) and a URL-scheme hook that lets a stored "http" owner record
+    # select plain HTTP. HTTPS sync does not work yet. Generated from the public
+    # CDN stock. This exact image is not yet hardware-tested; an earlier image
+    # without the setup-window gate passed owner write/readback and an HTTP
+    # weigh-in sync. See firmware/wbs05s and #19.
+    "WBS05S": (100, "ae78e8863ef5ae8fef4dced31345eb1ab4f6f9346a4b8c9c1b5ed7def48ac484"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),
@@ -309,9 +307,7 @@ def apply(source: bytes, model: str) -> bytes:
     inspect(source, model)
     at = p["expansionAt"]
     n = p["expansionSize"]
-    # WBS05S patches are in place (TLS/cert sites plus a version remap), so its
-    # recipe inserts no expansion region; every other BLE model grows by one.
-    allowed_expansion = (0, 4096, 8192, 16384) if model in ("WBS13", "WBS05S") else (4096, 8192)
+    allowed_expansion = (0, 4096, 8192, 16384) if model == "WBS13" else (4096, 8192)
     minimum = 0x58 if model == "WBS13" else 0x84
     if not minimum < at < len(source) - 4 or n not in allowed_expansion:
         raise ValueError("Invalid expansion")

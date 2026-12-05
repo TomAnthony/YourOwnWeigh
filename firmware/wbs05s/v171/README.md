@@ -76,9 +76,9 @@ a stale or corrupt record can never force plaintext.
 | Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` |
 | Version | 100 (section record, app tail, relocated tail) |
 | Length | 987,696 bytes (983,600 stock + 4,096 extension) |
-| SHA-256 | `090163b083f2a2e78a1f621fdf4933c5cd0c257a7e55d8a4f5ee95b957fed2c5` |
-| Extension used / free | 3,330 / 762 bytes |
-| Compilation | Apple Clang, Cortex-M4 Thumb, soft ABI, `-Oz` |
+| SHA-256 | `ae78e8863ef5ae8fef4dced31345eb1ab4f6f9346a4b8c9c1b5ed7def48ac484` |
+| Extension used / free | 3,436 / 656 bytes |
+| Compilation | Apple Clang 17.0.0, Cortex-M4 Thumb, soft ABI, `-Oz` |
 
 The bundled [`WBS05S.json`](../../../bridge/src/yow_bridge/firmware/recipes/WBS05S.json)
 recipe reproduces this image through the normal bridge engine: it inserts the
