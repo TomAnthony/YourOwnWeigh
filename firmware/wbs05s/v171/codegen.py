@@ -1,4 +1,4 @@
-"""Maintainer-only ARM compilation for WBS05; end-user recipes need no compiler.
+"""Maintainer-only ARM compilation for WBS05S; end-user recipes need no compiler.
 
 Extract relocation-free sections so no linker assumptions silently depend on
 the injection address. Only authored C/assembly is compiled here.

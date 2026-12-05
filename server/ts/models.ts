@@ -109,7 +109,8 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     // injected handler writes the host into DBLIB item 2, which the stock URL
     // builder already reads, so the server is set over BLE (no DNS redirect) and
     // ownerFirmware enables server write for v100. It mirrors owner_firmware=(100,)
-    // in the Python bridge's registry.py. The scale syncs over HTTPS.
+    // in the Python bridge's registry.py. Owner writes need the scale's setup mode.
+    // The scale syncs over plain HTTP; HTTPS does not work yet (firmware/wbs05s).
     transport: "ble",
     hash: "sha256",
     hashParam: { name: "hashmethod", value: "sha256" },

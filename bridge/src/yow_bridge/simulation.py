@@ -123,9 +123,8 @@ class Session(ScaleSession):
             await asyncio.sleep(0.1)
         # Model the reboot into YOW firmware so a re-probe reflects the new
         # version and server config becomes available (WBS06/WBS04).
-        # Preserve the upstream WBS04 demo's HTTPS-capable release. Models with no
-        # owner firmware (WBS05S: server set by DNS redirect) report the flashed
-        # known version instead.
+        # Preserve the upstream WBS04 demo's HTTPS-capable release. A model with no
+        # owner firmware reports its flashed known version instead.
         owner = spec(self.model).owner_firmware
         self.firmware = 101 if self.model == "WBS04" else (
             owner[-1] if owner else spec(self.model).known_firmware[-1]

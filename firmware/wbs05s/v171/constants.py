@@ -96,9 +96,10 @@ OFF_WIFI_START = 0x40
 OFF_BT_START = 0x54
 OFF_HEADER_CRC = 0x64
 
-# TLS / certificate compatibility patches (container offsets -> replacement hex),
-# identical to the shipped v100 core. HTTPS encrypts but does not authenticate the
-# server certificate; the scale's sync carries over this path to the YOW server.
+# TLS compatibility patches (container offsets -> replacement hex). They skip the
+# CertificateVerify check and raise the record limits. They do NOT make HTTPS work:
+# the root-CA certificate callback is unpatched and the ClientHello still offers
+# Ed25519 only, so the scale syncs over plain HTTP. See README.md.
 TLS_PATCHES = {
     0x39560: "00bf00bf",    # accept common signature schemes
     0x3957D: "e0",          # skip the Ed25519-only verify path

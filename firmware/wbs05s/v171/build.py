@@ -4,8 +4,9 @@
 Usage (from the repository root):
   python firmware/wbs05s/v171/build.py --source <stock wbs05s_171 image>
 
-Adds WPP command 0x170 (owner server read/write) to the existing TLS/cert and
-version-remap patches, in a single 4 KiB application extension. The stock URL
+Adds WPP command 0x170 (owner server read/write, writes gated on the setup
+window) to the TLS and version-remap patches, in a single 4 KiB application
+extension. HTTPS sync does not work yet (see README.md). The stock URL
 builder already reads the host from DBLIB item 2, so the injected code is the owner
 handler, a dispatcher hook, and a small URL-scheme hook that lets the stored
 transport mode select plain HTTP (the stock builder supports it; every stock call

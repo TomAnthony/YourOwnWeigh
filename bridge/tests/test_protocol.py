@@ -340,9 +340,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_wbs05s_stock_is_recognised_and_flashable(self):
         # The later Body+ (bootloader 8, firmware 171) on its own …-000d-…
-        # UUID pair now has a reviewed patch set, so stock 171 is a known OTA
-        # source. Its patches are TLS-only — the server is targeted by DNS
-        # redirect, not a WPP owner write — so server config stays off while
+        # UUID pair has a reviewed patch set, so stock 171 is a known OTA source.
+        # Stock has no owner command (WPP 0x170), so server config stays off while
         # OTA, Wi-Fi and setup work, mirroring WBS04 stock.
         transport = MockTransport("WBS06")  # scanner's BLE candidate
         transport.identity_only = True
@@ -358,20 +357,37 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(caps["ota"])  # stock 171 may be flashed
         self.assertTrue(caps["wifiWrite"])
         self.assertTrue(caps["completeSetup"])
-        self.assertFalse(caps["serverWrite"])  # TLS-only patches; DNS redirect
+        self.assertFalse(caps["serverRead"])
+        self.assertFalse(caps["serverWrite"])  # needs the YOW v100 owner command
         self.assertEqual(caps["serverTransports"], [])
+        self.assertIsNone(caps["serverTransportDefault"])
         # A supported identity negotiates MTU (0x155) after the 0x101 probe.
         self.assertEqual(len(transport.sent), 2)
         # Server config stays blocked even though the scale is flashable.
         with self.assertRaises(ProtocolError):
             await transport.session.set_server("scale.example.net", "https")
 
+    async def test_wbs05s_yow_firmware_enables_server_config_with_http_default(self):
+        transport = MockTransport("WBS06")
+        transport.identity_only = True
+        transport.wpp_profile = "WBS05S"
+        frame = probe("WBS06", name="Body+", boot=8, firmware=100)
+        with patch(__name__ + ".probe", return_value=frame):
+            identity = await transport.session.probe()
+        self.assertEqual(identity["model"], "WBS05S")
+        caps = identity["capabilities"]
+        for key in ("ota", "serverRead", "serverWrite", "wifiWrite", "completeSetup"):
+            self.assertTrue(caps[key], key)
+        self.assertEqual(caps["serverTransports"], ["http", "https"])
+        self.assertEqual(caps["serverTransportDefault"], "http")
+        self.assertEqual(caps["hostnameMaxBytes"], 48)
+
     async def test_wbs05s_ota_install_streams_reviewed_frames(self):
         # WBS05S has no OTA transport of its own: it rides the shared WPP OTA
         # flow (START 0x401 with a destination byte + length, 0x402 window acks,
         # 0x403 complete) that WBS06/WBS05 use. This locks that install() for a
-        # WBS05S scale emits exactly that sequence; the only unproven piece is
-        # that stock 171 answers it on hardware.
+        # WBS05S scale emits exactly that sequence. It uses a mock transport and
+        # says nothing about how a particular scale answers.
         transport = MockTransport("WBS06")
         transport.identity_only = True
         transport.wpp_profile = "WBS05S"

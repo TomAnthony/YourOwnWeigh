@@ -7,8 +7,7 @@
  * DB_GET(2,...)), so writing item 2 is sufficient to redirect the scale. The
  * transport choice (http/https) needs a small scheme hook, owner_scheme_flag()
  * below: the stock builder can emit either scheme but every call site hardcodes
- * https. With https the already-applied TLS/cert patches accept the YOW server
- * certificate.
+ * https. Only http works with a YOW server today; see README.md.
  *
  * Writes (operations 1-4) require the physical setup window, exactly as on WBS05.
  * The stock dispatcher alone is not a sufficient gate: it also admits any session
@@ -134,7 +133,7 @@ static __attribute__((always_inline)) inline int commit_owner(const char *source
  * Returns 0 (=> plain HTTP) only when a valid YOW owner record asks for http AND
  * stock DBLIB item 2 -- the host the builder actually reads -- still equals the
  * record's host. Any absent, https or inconsistent record returns the stock flag
- * unchanged, so https stays the default and a stale record can never redirect. */
+ * (https) unchanged, so a stale record can never force plaintext. */
 __attribute__((section(".text.owner"), used, noinline))
 uint32_t owner_scheme_flag(uint32_t flag) {
     owner_record_t record;
