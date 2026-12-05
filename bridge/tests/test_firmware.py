@@ -60,35 +60,64 @@ class FirmwareTests(unittest.TestCase):
         os.getenv("YOW_TEST_FIRMWARE_DIR"), "private source images not supplied"
     )
     def test_wbs05s_inspect_classifies_container(self):
-        root = Path(os.environ["YOW_TEST_FIRMWARE_DIR"])
-        if not (root / "wbs05s_171_slot2.bin").exists():
-            self.skipTest("WBS05S private images not present")
-        for name, classification, version in (
-            ("wbs05s_171_slot2.bin", "known_stock", 171),
-            ("wbs05s_yow_100_core.bin", "known_release", 100),
-            ("wbs05s_yow_171_core.bin", "custom", 171),
-        ):
-            result = inspect((root / name).read_bytes(), "WBS05S")
-            self.assertEqual(result["classification"], classification, name)
-            self.assertEqual(result["version"], version, name)
-            self.assertEqual(result["bootloader"], 8)
-        stock = (root / "wbs05s_171_slot2.bin").read_bytes()
-        release = (root / "wbs05s_yow_100_core.bin").read_bytes()
-        # The release is reproducible from stock through the bundled recipe.
-        self.assertEqual(apply(stock, "WBS05S"), release)
-        self.assertEqual(inspect(release, "WBS05S")["releaseStatus"], "candidate")
+        # Only the Withings CDN package is needed; the release is built from it.
+        path = Path(os.environ["YOW_TEST_FIRMWARE_DIR"]) / "wbs05s/wbs05s_171_jm1oTs.bin"
+        if not path.exists():
+            self.skipTest("WBS05S stock image not present")
+        stock = path.read_bytes()
+
+        def u32(data, offset):
+            return struct.unpack_from("<I", data, offset)[0]
+
+        def repaired(data):
+            # Section CRCs (app, bootloader, Wi-Fi, Bluetooth), then the header CRC.
+            for record in (0x04, 0x18, 0x3C, 0x50):
+                start, size = u32(data, record + 4), u32(data, record + 8)
+                struct.pack_into("<I", data, record + 12, zlib.crc32(data[start:start + size]))
+            struct.pack_into("<I", data, 0x64, zlib.crc32(data[:0x64]))
+            return bytes(data)
+
+        info = inspect(stock, "WBS05S")
+        self.assertEqual(
+            (info["classification"], info["version"], info["bootloader"]),
+            ("known_stock", 171, 8),
+        )
+        release = apply(stock, "WBS05S")
+        info = inspect(release, "WBS05S")
+        self.assertEqual(
+            (info["classification"], info["version"], info["releaseStatus"]),
+            ("known_release", 100, "candidate"),
+        )
+        self.assertEqual(
+            (RELEASES["WBS05S"][0], info["sha256"]), RELEASES["WBS05S"]
+        )
+
+        # A CRC-consistent application change is structurally valid but unreviewed.
+        modified = bytearray(stock)
+        modified[0x1000] ^= 1
+        info = inspect(repaired(modified), "WBS05S")
+        self.assertEqual(info["classification"], "custom")
+        self.assertIsNone(info["releaseId"])
         # The legacy-container inspector must reject the WBS05S layout.
-        with self.assertRaises(ValueError):
-            inspect(release, "WBS06")
+        for image in (stock, release):
+            with self.assertRaises(ValueError):
+                inspect(image, "WBS06")
         # apply() only accepts the pinned stock source, not a built release.
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "Stock image hash/length mismatch"):
             apply(release, "WBS05S")
-        # Any change to the header, CRCs, app, or version fails inspection.
-        for index in (0, 0x10, 0x14, 0x64, 0x68, 0x75A24):
+        # Unrepaired changes to the header, CRCs, app, or version fail inspection.
+        tail = 0x68 + u32(release, 0x0C) - 4
+        for index in (0, 0x10, 0x14, 0x64, 0x68, tail):
             damaged = bytearray(release)
             damaged[index] ^= 1
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ValueError, msg=hex(index)):
                 inspect(bytes(damaged), "WBS05S")
+        # Even with repaired CRCs, the bootloader and radios cannot be swapped.
+        for record in (0x18, 0x3C, 0x50):
+            damaged = bytearray(release)
+            damaged[u32(release, record + 4) + 16] ^= 1
+            with self.assertRaisesRegex(ValueError, "radio/bootloader differs"):
+                inspect(repaired(damaged), "WBS05S")
 
     @unittest.skipUnless(
         os.getenv("YOW_TEST_FIRMWARE_DIR"), "private source images not supplied"
