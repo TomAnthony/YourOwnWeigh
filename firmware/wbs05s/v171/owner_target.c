@@ -7,7 +7,8 @@
  * DB_GET(2,...)), so writing item 2 is sufficient to redirect the scale. The
  * transport choice (http/https) needs a small scheme hook, owner_scheme_flag()
  * below: the stock builder can emit either scheme but every call site hardcodes
- * https. Only http works with a YOW server today; see README.md.
+ * https. Owner https is encrypted but does not authenticate the server; the
+ * TLS side is in tls_http_read.c and build.py. See README.md.
  *
  * Writes (operations 1-4) require the physical setup window, exactly as on WBS05.
  * The stock dispatcher alone is not a sufficient gate: it also admits any session
@@ -124,31 +125,45 @@ static __attribute__((always_inline)) inline int commit_owner(const char *source
     return load_owner(readback, mode, host_length) ? 0 : 3;
 }
 
-/* URL-scheme hook. The stock URL builder (0x08036d94) takes a scheme flag and
- * formats "https://%s/%s" when it is 1, "http://%s/%s" otherwise; every stock
- * call site passes 1. The URL parser (0x080241dc) then derives the connection's
- * TLS flag and default port (443/80) from that scheme, and the connection layer
- * (0x0804b6d4/0x0804b7d0) already has a complete plaintext TCP path.
- *
- * Returns 0 (=> plain HTTP) only when a valid YOW owner record asks for http AND
- * stock DBLIB item 2 -- the host the builder actually reads -- still equals the
- * record's host. Any absent, https or inconsistent record returns the stock flag
- * (https) unchanged, so a stale record can never force plaintext. */
-__attribute__((section(".text.owner"), used, noinline))
-uint32_t owner_scheme_flag(uint32_t flag) {
+/* True only when a YOW owner record selects this transport (0 http, 1 https) AND
+ * stock DBLIB item 2 -- the host the URL builder actually reads -- still equals
+ * the record's host. Shared by the two hooks below so they cannot disagree. */
+__attribute__((section(".text.owner"), noinline))
+static int owner_selects(uint8_t transport) {
     owner_record_t record;
     char current[64];
     clear_bytes(&record, sizeof(record));
     clear_bytes(current, sizeof(current));
     if (DB_GET(OWNER_ITEM, &record, sizeof(record)) != 0 ||
         DB_GET(HOST_ITEM, current, sizeof(current)) != 0 ||
-        record.magic != OWNER_MAGIC || record.transport != 0 ||
+        record.magic != OWNER_MAGIC || record.transport != transport ||
         record.host_len == 0 || record.host_len > HOST_MAX ||
-        record.host[record.host_len] != 0) return flag;
+        record.host[record.host_len] != 0) return 0;
     for (uint32_t i = 0; i < record.host_len; i++) {
-        if (current[i] != record.host[i]) return flag;
+        if (current[i] != record.host[i]) return 0;
     }
-    return current[record.host_len] == 0 ? 0 : flag;
+    return current[record.host_len] == 0;
+}
+
+/* URL-scheme hook. The stock URL builder (0x08036d94) takes a scheme flag and
+ * formats "https://%s/%s" when it is 1, "http://%s/%s" otherwise; every stock
+ * call site passes 1. The URL parser (0x080241dc) then derives the connection's
+ * TLS flag and default port (443/80) from that scheme, and the connection layer
+ * (0x0804b6d4/0x0804b7d0) already has a complete plaintext TCP path.
+ *
+ * Returns 0 (=> plain HTTP) only for a consistent http record. Any absent, https
+ * or inconsistent record returns the stock flag (https) unchanged, so a stale
+ * record can never force plaintext. */
+__attribute__((section(".text.owner"), used, noinline))
+uint32_t owner_scheme_flag(uint32_t flag) {
+    return owner_selects(0) ? 0 : flag;
+}
+
+/* TLS predicate (see tls_http_read.c): true only for a consistent https record.
+ * Server authentication is relaxed in that case and no other. */
+__attribute__((section(".text.owner"), used, noinline))
+int owner_https_enabled(void) {
+    return owner_selects(1);
 }
 
 /* WPP command 0x170 handler. ctx is the WPP session/reply base the trampoline

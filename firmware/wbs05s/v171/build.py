@@ -5,12 +5,12 @@ Usage (from the repository root):
   python firmware/wbs05s/v171/build.py --source <stock wbs05s_171 image>
 
 Adds WPP command 0x170 (owner server read/write, writes gated on the setup
-window) to the TLS and version-remap patches, in a single 4 KiB application
-extension. HTTPS sync does not work yet (see README.md). The stock URL
-builder already reads the host from DBLIB item 2, so the injected code is the owner
-handler, a dispatcher hook, and a small URL-scheme hook that lets the stored
-transport mode select plain HTTP (the stock builder supports it; every stock call
-site hardcodes https). Requires Clang + pyelftools for
+window), owner HTTPS support and the version remap, in a single 4 KiB
+application extension. The stock URL builder already reads the host from DBLIB
+item 2, so the owner part is the handler, a dispatcher hook and a small
+URL-scheme hook that lets the stored transport mode select plain HTTP (every
+stock call site hardcodes https). The HTTPS part is ported from WBS13; it is not
+yet tested on hardware (see README.md). Requires Clang + pyelftools for
 the maintainer build; end users apply the portable recipe with no compiler.
 No network or device access occurs. Outputs stay under local/ by default.
 """
@@ -52,6 +52,15 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def tls_stock_sites():
+    """Every stock TLS site the build overwrites, as (address, expected bytes)."""
+    sites = [(va, bytes.fromhex(old)) for va, (old, _) in C.TLS_STATIC_PATCHES.items()]
+    sites += [(va, bytes.fromhex(old)) for va, old in
+              (C.HOOK_CLIENT_INIT, C.HOOK_HTTP_READ, C.HOOK_CV_SCHEME,
+               (C.WRITER_VA, C.WRITER_EXPECTED))]
+    return sites
+
+
 def validate_source(data):
     require(
         len(data) == C.SOURCE_SIZE and sha(data) == C.SOURCE_SHA256,
@@ -71,8 +80,11 @@ def validate_source(data):
     require(u32(data, 0x3c) == 0x10000D and u32(data, 0x50) == 0x10000E, "radio records")
     require(u32(data, C.APP_FILE) == C.STACK_POINTER, "stack pointer")
     require(u32(data, C.APP_END - 4) == C.STOCK_VERSION, "application tail version")
-    for off, new in C.TLS_PATCHES.items():
-        require(off + len(bytes.fromhex(new)) <= C.APP_END, "TLS patch inside app")
+    for va, expected in tls_stock_sites():
+        offset = C.app_offset(va)
+        require(offset + len(expected) <= C.APP_END
+                and data[offset : offset + len(expected)] == expected,
+                f"unexpected stock TLS bytes at {va:#x}")
 
 
 def build(source):
@@ -171,10 +183,61 @@ def build(source):
     )
     out[scheme_hook_off : scheme_hook_off + 4] = thumb_bl(C.SCHEME_HOOK_VA, scheme_tramp_va)
 
-    # TLS/cert compatibility patches (unchanged, before the insertion point).
-    for off, new in C.TLS_PATCHES.items():
-        value = bytes.fromhex(new)
-        out[off : off + len(value)] = value
+    # Owner HTTPS. The C adapters and two small wrappers live in the extension.
+    def patch(va, value):
+        offset = C.app_offset(va)
+        out[offset : offset + len(value)] = value
+
+    owner_https_va = off_to_va(owner_off) + symbols["owner_https_enabled"]
+
+    def inject_c(name, section, symbol):
+        code, entry = compile_c(HERE / "tls_http_read.c", section,
+                                (f"OWNER_HTTPS_VA={owner_https_va | 1:#x}",))
+        require(entry.get(symbol) == 0, f"unexpected entry point for {symbol}")
+        return off_to_va(inject(name, code))
+
+    client_init_va = inject_c("tls_client_init", ".text.tls_init", "yow_tls_client_init")
+    read_va = inject_c("tls_http_read", ".text.tls_read", "yow_tls_http_read_parse")
+
+    def load(register, va):
+        return (f"  movw {register}, #{va & 0xFFFF}\n"
+                f"  movt {register}, #{va >> 16}\n")
+
+    # Replaces the stock buffer setup and read call: the helper reads into its own
+    # staging buffer and runs the parser, then we rejoin the stock loop.
+    read_wrapper_va = off_to_va(inject("tls_read_wrapper", assemble(
+        "  mov r0, r5\n" + load("r3", read_va | 1) + """  blx r3
+  mov r4, r0
+  cmp r0, #0
+  bpl 1f
+""" + load("r3", C.HTTP_READ_ERROR_VA | 1) + "  bx r3\n1:\n"
+        + load("r3", C.HTTP_READ_PARSED_VA | 1) + "  bx r3\n"), 2))
+
+    # Replaces the error branch after the Ed25519 scheme check; the flags still hold.
+    # Other schemes pass only when no certificate verifier is installed, which is
+    # only the owner HTTPS case, so picotls then skips the signature check too.
+    cv_wrapper_va = off_to_va(inject("tls_cv_scheme", assemble("""  beq 1f
+  ldr r3, [fp]
+  ldr r3, [r3, #0x24]
+  cmp r3, #0
+  beq 1f
+""" + load("r3", C.CV_SCHEME_ERROR_VA | 1) + "  bx r3\n1:\n  bx lr\n"), 2))
+
+    schemes_va = off_to_va(inject("signature_schemes", C.SIGNATURE_SCHEMES))
+    writer = assemble(load("r1", schemes_va) + f"""  movs r2, #{len(C.SIGNATURE_SCHEMES)}
+  ldr.w sb, [r4, #8]
+  mov r0, r4
+""")
+    writer += thumb_bl(C.WRITER_VA + len(writer), C.WRITER_APPEND_VA) + bytes.fromhex("00bf")
+    require(len(writer) == len(bytes.fromhex(C.WRITER_EXPECTED)), "ClientHello writer size")
+
+    for va, (_, new) in C.TLS_STATIC_PATCHES.items():
+        patch(va, bytes.fromhex(new))
+    for (va, _), target in ((C.HOOK_CLIENT_INIT, client_init_va),
+                            (C.HOOK_HTTP_READ, read_wrapper_va),
+                            (C.HOOK_CV_SCHEME, cv_wrapper_va)):
+        patch(va, thumb_bl(va, target))
+    patch(C.WRITER_VA, writer)
 
     # Version remap 171 -> 100. The runtime getter reads the original tail
     # (0x75A24, unshifted); the inspector/bootloader read the relocated tail.
@@ -215,6 +278,11 @@ def build(source):
         "trampoline_va": tramp_va,
         "scheme_handler_va": scheme_handler_va,
         "scheme_trampoline_va": scheme_tramp_va,
+        "owner_https_va": owner_https_va,
+        "tls_client_init_va": client_init_va,
+        "tls_read_wrapper_va": read_wrapper_va,
+        "tls_cv_scheme_va": cv_wrapper_va,
+        "signature_schemes_va": schemes_va,
         "regions": regions,
         "transport": "http+https",
         "hostLimit": 48,

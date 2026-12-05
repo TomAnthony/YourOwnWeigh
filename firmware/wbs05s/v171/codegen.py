@@ -32,7 +32,7 @@ def extract(path, section):
         return sec.data(), symbols
 
 
-def compile_c(path, section):
+def compile_c(path, section, defines=()):
     with tempfile.TemporaryDirectory(prefix="yow-wbs05-c-") as directory:
         obj = Path(directory) / "code.o"
         subprocess.run(
@@ -49,6 +49,7 @@ def compile_c(path, section):
                 "-Wall",
                 "-Wextra",
                 "-Werror",
+                *("-D" + item for item in defines),
                 "-c",
                 str(path),
                 "-o",
