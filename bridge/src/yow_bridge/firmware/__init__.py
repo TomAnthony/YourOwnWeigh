@@ -32,7 +32,7 @@ RELEASES = {
     # setup-window gate, the HTTPS port, the OTA-suppression patches or the
     # startup-bitmap swap passed owner write/readback and an HTTP weigh-in sync.
     # See firmware/wbs05s and #19.
-    "WBS05S": (100, "8f38f25fdb48a090ba0ae8d806ab282b6219344f3c75cd7e0356bb033c3b5498"),
+    "WBS05S": (100, "09522bfa560739ce43d976076562f1324046948540092dc92830e73a38b4751e"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),

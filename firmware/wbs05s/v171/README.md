@@ -115,8 +115,8 @@ model.
 | Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` (default `--output`) |
 | Version | 100 (section record, app tail, relocated tail) |
 | Length | 987,696 bytes (983,600 stock + 4,096 extension) |
-| SHA-256 | `8f38f25fdb48a090ba0ae8d806ab282b6219344f3c75cd7e0356bb033c3b5498` |
-| Application CRC-32 | `41df5d34` |
+| SHA-256 | `09522bfa560739ce43d976076562f1324046948540092dc92830e73a38b4751e` |
+| Application CRC-32 | `b28163be` |
 | Extension used / free | 3,702 / 390 bytes |
 | Compilation | Apple Clang 17.0.0, Cortex-M4 Thumb, soft ABI, `-Oz` |
 
@@ -153,7 +153,7 @@ request, and its HTTP reader rejects records above 534 bytes.
 | --- | --- | --- |
 | Offer 13 signature schemes instead of Ed25519 | writer `0x0803bb02` | always |
 | Accept a declined `max_fragment_length` | `0x0803d0f4` | always |
-| Encrypted-record limit 800 → 4096 | `0x0803d70e`, `0x0803d78a` | always |
+| Encrypted-record limit 800 → 8192 | `0x0803d70e`, `0x0803d78a` | always |
 | Reader limit 534 → 4101, with a 4,352-byte staging buffer | `0x0804bb88`, call at `0x08024136` | always (the buffer serves plain HTTP too) |
 | Do not install the root-CA verifier or factory client identity | call at `0x0804b71e` | owner HTTPS only |
 | Accept a non-Ed25519 `CertificateVerify` scheme | `0x0803d4f8` | only without a verifier |
@@ -177,14 +177,23 @@ Someone who can redirect the scale's traffic can pose as the server.
 
 ### Limits
 
-- Each TLS record, with its overhead, is limited to 4096 bytes. A server without
-  fragment support must keep the certificate message and each reply record under
-  that. Go servers send larger records as a connection goes on, so a reply much
-  over 4 KB can fail with `Record too big !`. A 3,900-byte reply passed. The
-  sizes of real YOW server replies have not been measured against this limit.
+- Each TLS record, with its overhead, is limited to 8192 bytes. The limit was
+  originally 4096, which is not enough for a real CA-issued chain: a live
+  Traefik deployment's own Let's Encrypt chain (leaf + intermediate) puts the
+  Certificate handshake message's content alone at 4,347 bytes, confirmed both
+  by packet capture against the real server (hardware) and by replaying an
+  equivalent-sized synthetic chain in the emulator. The backing receive buffer
+  already grows by doubling, so this is a policy check, not a fixed-size
+  allocation; raising it cannot overflow anything, only allow a larger
+  allocation attempt. A server without fragment support must keep the
+  certificate message and each reply record under 8192 bytes. Go servers send
+  larger records as a connection goes on, so a reply much over that can fail
+  with `Record too big !`. The sizes of real YOW server replies have not been
+  measured against this limit.
 - In emulation the client's heap allocations peaked at about 11 KB with a server
-  that ignores the fragment request (8 KB with one that honours it). The free
-  heap on the scale is unknown.
+  that ignores the fragment request (8 KB with one that honours it), before
+  this fix; a real CA chain pushes this higher since the buffer must hold the
+  larger Certificate record. The free heap on the scale is unknown.
 
 ### What was tested
 
@@ -193,6 +202,11 @@ HTTP parsing code in an emulator against servers on this computer:
 
 - Go's `crypto/tls` (the TLS library in Traefik and Caddy) with ECDSA, RSA and
   Ed25519 self-signed certificates, and OpenSSL with an ECDSA one;
+- a real CA-shaped chain (self-signed root → intermediate → leaf, all RSA, as
+  Let's Encrypt issues), padded to the ~4.3 KB Certificate-message size
+  measured against a live Traefik deployment, both accepted at the new 8192
+  limit and, as a control, rejected the same way real hardware was at the old
+  4096 one;
 - replies up to 3,900 bytes, connection reuse, and data delivered a byte at a time;
 - plain HTTP through the new receive path;
 - rejection of the same server with no saved server, an http record or a stale
@@ -209,13 +223,18 @@ connection to Withings with these changes.
 
 ## Hardware status
 
-- **Confirmed on hardware, with this exact image (SHA-256 `8f38f25f…`, app CRC
-  `41df5d34`):** OTA from the earlier v100 build, the scale rebooting into it,
+- **Confirmed on hardware, with an earlier image (SHA-256 `8f38f25f…`, app CRC
+  `41df5d34`):** OTA from the prior v100 build, the scale rebooting into it,
   the `0x170` owner write and readback over BLE under the setup-window gate,
   and a weigh-in synced to a YOW server over plain HTTP.
-- **Confirmed (packet capture, earlier build):** the Ed25519-only ClientHello.
-- **Not yet tested on hardware:** HTTPS, and whether the startup screen shows
-  the replaced bitmap (not yet visually checked after this OTA).
+- **Confirmed (packet capture, earlier build):** the Ed25519-only ClientHello;
+  and, with HTTPS selected, a fatal `record_overflow` alert from the scale on
+  the real server's Certificate record — this is what led to the 4096→8192
+  encrypted-record-limit fix above. Not yet re-tested on hardware with this
+  fix.
+- **Not yet tested on hardware, with this exact image (SHA-256 `09522bfa…`,
+  app CRC `b28163be`):** everything above, plus HTTPS sync with the fix, and
+  whether the startup screen shows the replaced bitmap.
 - Every build reports firmware **100**, so the version alone does not show which
   one is running; compare the application CRC-32. The bridge does not expose a
   way to read it back over BLE, so this only distinguishes builds you still

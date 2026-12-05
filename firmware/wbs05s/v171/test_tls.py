@@ -378,6 +378,48 @@ class TLSTests(unittest.TestCase):
         self.addCleanup(server.close)
         return server.port
 
+    def chain_server(self, extra_sans=0):
+        """A CA-issued leaf+intermediate+root chain, the shape (not just the
+        size) of what a real ACME-issued certificate presents. `extra_sans`
+        pads the leaf to approximate a specific wire size (see constants.py's
+        comment for the real Certificate message size this reproduces)."""
+        if not self.go_binary:
+            self.skipTest("needs go")
+        root = Path(self.directory.name)
+        root_key, root_pem = root / "chain_root.key", root / "chain_root.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                         "-subj", "/CN=Test Root", "-out", str(root_pem), "-keyout", str(root_key)],
+                        check=True, capture_output=True)
+        inter_key, inter_pem = root / "chain_inter.key", root / "chain_inter.pem"
+        inter_csr = root / "chain_inter.csr"
+        subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-nodes",
+                         "-subj", "/CN=Test Intermediate",
+                         "-out", str(inter_csr), "-keyout", str(inter_key)],
+                        check=True, capture_output=True)
+        subprocess.run(["openssl", "x509", "-req", "-in", str(inter_csr),
+                         "-CA", str(root_pem), "-CAkey", str(root_key),
+                         "-CAcreateserial", "-days", "2", "-set_serial", "2",
+                         "-extfile", "-", "-out", str(inter_pem)],
+                        input=b"basicConstraints=CA:TRUE", check=True, capture_output=True)
+        leaf_key, leaf_pem = root / "chain_leaf.key", root / "chain_leaf.pem"
+        leaf_csr = root / "chain_leaf.csr"
+        sans = ",".join(["DNS:scale.test"] + [f"DNS:pad{i}.scale.test" for i in range(extra_sans)])
+        subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=scale.test",
+                         "-addext", f"subjectAltName={sans}",
+                         "-out", str(leaf_csr), "-keyout", str(leaf_key)],
+                        check=True, capture_output=True)
+        subprocess.run(["openssl", "x509", "-req", "-in", str(leaf_csr),
+                         "-CA", str(inter_pem), "-CAkey", str(inter_key),
+                         "-CAcreateserial", "-days", "2", "-set_serial", "3",
+                         "-copy_extensions", "copy", "-out", str(leaf_pem)],
+                        check=True, capture_output=True)
+        chain_pem = root / "chain_full.pem"
+        chain_pem.write_bytes(leaf_pem.read_bytes() + inter_pem.read_bytes() + root_pem.read_bytes())
+        process = subprocess.Popen([self.go_binary, str(chain_pem), str(leaf_key)],
+                                   stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: (process.kill(), process.wait()))
+        return int(process.stdout.readline())
+
     def scale(self, mode=None, image=None):
         scale = Scale(image or self.image)
         self.addCleanup(scale.dispose)
@@ -437,6 +479,31 @@ class TLSTests(unittest.TestCase):
         self.assertIn("[HTTPS_CLIENT] %s\n Record too big !", scale.logs)
         self.assertLess(len(scale.body), 20000)
         self.assertEqual(bytes(scale.body), payload(20000)[:len(scale.body)])
+
+    def test_real_ca_chain_certificate_is_accepted(self):
+        # A real ACME chain (leaf + intermediate, as Traefik/Let's Encrypt send)
+        # puts the Certificate message's own record well past a single
+        # self-signed certificate -- the live chain behind this test's padding
+        # was pulled from a real Traefik deployment and measured at 4,347 bytes
+        # of Certificate content alone. This failed on hardware before the
+        # encrypted-record limit in constants.py was raised; see its comment.
+        port = self.chain_server(extra_sans=115)
+        scale = self.scale(mode=1)
+        self.assert_body(scale, scale.request(port, 100), 100)
+        self.assertGreater(max(scale.record_lengths()), 4096)
+
+    def test_real_ca_chain_certificate_fails_at_the_old_limit(self):
+        # Control: reverting just the two bytes this fix changed (back to the
+        # limit every emulator test before this one happened to stay under)
+        # reproduces the exact hardware failure -- a clean handshake rejection,
+        # not a crash, confirming the growable buffer was never the problem.
+        port = self.chain_server(extra_sans=115)
+        mutated = bytearray(self.image)
+        for va, old in ((0x803D70E, "4ff48051"), (0x803D78A, "4ff48053")):
+            offset = C.app_offset(va)
+            mutated[offset:offset + 4] = bytes.fromhex(old)
+        scale = self.scale(mode=1, image=bytes(mutated))
+        self.assert_handshake_rejected(scale, scale.request(port, 100))
 
     def test_plain_http_goes_through_the_staging_hook(self):
         port = self.python_server()

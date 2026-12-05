@@ -112,10 +112,21 @@ TLS_STATIC_PATCHES = {
     # Accept a declined (0) as well as an accepted (1) max_fragment_length
     # response: the not-equal branch becomes an unsigned-greater branch.
     0x803D0F4: ("7ff417ae", "3ff617ae"),
-    # Encrypted-record limit, set in two places: 0x320 -> 0x1000. The
-    # unencrypted 512-byte limit next to it is unchanged.
-    0x803D70E: ("4ff44871", "4ff48051"),
-    0x803D78A: ("4ff44873", "4ff48053"),
+    # Encrypted-record limit, set in two places: 0x320 -> 0x2000. The
+    # unencrypted 512-byte limit next to it is unchanged. A real CA chain (leaf +
+    # intermediate, e.g. Let's Encrypt) puts the Certificate message's own TLS
+    # record at 4-4.5 KB by itself -- confirmed against a live Traefik server's
+    # actual chain, both by packet capture (hardware: a 2304-byte flight already
+    # triggered this reader's record_overflow alert before the Certificate
+    # record was even half received) and by replaying an equivalent-sized
+    # synthetic chain in the emulator, which fails the same way above 4096 and
+    # passes with this patch. 4096 was never enough for a real chain; 8192
+    # keeps margin above the observed ~4.4 KB without being unbounded. The
+    # backing buffer already grows by doubling (the grow helper at 0x805b28e), so this is a
+    # policy limit, not a fixed-size allocation -- raising it cannot overflow
+    # anything; it can only let a bigger malloc() be attempted.
+    0x803D70E: ("4ff44871", "4ff40051"),
+    0x803D78A: ("4ff44873", "4ff40053"),
     # HTTP record reader limit, header included: 0x216 -> 0x1005.
     # Only safe together with the staging hook below.
     0x804BB88: ("40f21629", "41f20509"),
