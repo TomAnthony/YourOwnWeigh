@@ -28,10 +28,8 @@ RELEASES = {
     # application extension: WPP command 0x170 (owner server read/write, writes
     # gated on the setup window) and a URL-scheme hook that lets a stored "http"
     # owner record select plain HTTP. Generated from the public CDN stock.
-    # This exact image is not yet hardware-tested; an earlier image without the
-    # setup-window gate, the HTTPS port, the OTA-suppression patches or the
-    # startup-bitmap swap passed owner write/readback and an HTTP weigh-in sync.
-    # See firmware/wbs05s and #19.
+    # This exact image is confirmed on hardware: OTA, owner write/readback and
+    # weigh-in sync over both HTTP and HTTPS. See firmware/wbs05s and #19.
     "WBS05S": (100, "09522bfa560739ce43d976076562f1324046948540092dc92830e73a38b4751e"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),

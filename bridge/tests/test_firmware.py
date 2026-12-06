@@ -86,7 +86,7 @@ class FirmwareTests(unittest.TestCase):
         info = inspect(release, "WBS05S")
         self.assertEqual(
             (info["classification"], info["version"], info["releaseStatus"]),
-            ("known_release", 100, "candidate"),
+            ("known_release", 100, "released"),
         )
         self.assertEqual(
             (RELEASES["WBS05S"][0], info["sha256"]), RELEASES["WBS05S"]

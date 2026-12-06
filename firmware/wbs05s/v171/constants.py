@@ -1,4 +1,4 @@
-"""Pinned WBS05S / Body+ (bootloader 8) v171 addresses for the candidate v100 builder.
+"""Pinned WBS05S / Body+ (bootloader 8) v171 addresses for the v100 builder.
 
 WBS05S uses its own 0x00600001 container (app/bl/wifi/bt section records and a
 header CRC at 0x64), distinct from the legacy WBS05 layout. The application runs

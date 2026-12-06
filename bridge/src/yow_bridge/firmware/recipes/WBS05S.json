@@ -16,7 +16,6 @@
   "hostLimit": 48,
   "stackPointer": 537067520,
   "releaseSource": "firmware/wbs05s/v171/build.py",
-  "releaseStatus": "candidate",
   "sourceCopies": [],
   "writes": [
     {

@@ -1,7 +1,7 @@
 # WBS05S / Body+ (bootloader 8) v171 analysis
 
 **Assessment: the WBS05S supports the same owner-server mechanism as the other
-YOW models.** The v100 candidate here adds the Bluetooth command that points the
+YOW models.** The v100 image here adds the Bluetooth command that points the
 scale at a YOW server, over plain HTTP or HTTPS. Both are now confirmed on
 hardware (see [HTTPS](#https)).
 
@@ -77,7 +77,7 @@ At this base each URL/host string has exactly one literal-pool reference.
   probe builder (`0x080334da`) and advertisement builder (`0x0801d85a`) read it.
   These match WBS05's getter `0x1a1b4` and its callers one for one.
 
-## The v100 candidate
+## The v100 image
 
 A single 4 KiB application extension (inserted at the app end, container
 `0x75a28`) carrying `owner_wpp_170`, `owner_scheme_flag`, two trampolines and the
@@ -111,7 +111,7 @@ record can never force plaintext. The bridge and web app preselect HTTPS for
 this model, as for the others; choosing HTTP is still available and is not
 encrypted.
 
-| Property | Candidate |
+| Property | Value |
 | --- | --- |
 | Output | `local/firmware/wbs05s/wbs05s_yow_100.bin` (default `--output`) |
 | Version | 100 (section record, app tail, relocated tail) |

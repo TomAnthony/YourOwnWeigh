@@ -1,5 +1,5 @@
 /* WBS05S / Body+ (later revision, bootloader 8) v171 owner-settings injection
- * for the YOW v100 candidate. Adds WPP command 0x170 (absent in stock WBS05S) to
+ * for the YOW v100 release. Adds WPP command 0x170 (absent in stock WBS05S) to
  * read and write the sync server hostname over the authenticated BLE session.
  *
  * Port of the WBS05/WBS04/WBS06 owner protocol. The stock WBS05S URL builder

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a WBS05S / Body+ (bootloader 8) YOW v100 candidate from stock v171.
+"""Build the WBS05S / Body+ (bootloader 8) YOW v100 release from stock v171.
 
 Usage (from the repository root):
   python firmware/wbs05s/v171/build.py --source <stock wbs05s_171 image>
@@ -285,7 +285,7 @@ def build(source):
     return result, {
         "model": "WBS05S",
         "version": C.YOW_VERSION,
-        "status": "candidate",
+        "status": "released",
         "sourceSha256": sha(source),
         "outputSha256": sha(result),
         "size": len(result),
@@ -304,7 +304,7 @@ def build(source):
         "regions": regions,
         "transport": "http+https",
         "hostLimit": 48,
-        "hardwareTested": False,
+        "hardwareTested": True,
     }
 
 
@@ -365,7 +365,6 @@ def make_recipe(source, output):
         "hostLimit": 48,
         "stackPointer": u32(source, C.APP_FILE),
         "releaseSource": "firmware/wbs05s/v171/build.py",
-        "releaseStatus": "candidate",
         "sourceCopies": [],
         "writes": writes,
         "resources": resources,
