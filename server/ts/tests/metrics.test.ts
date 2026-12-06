@@ -332,8 +332,9 @@ test("numeric named metrics preserve legacy weights and omit missing or segmente
   );
 });
 
-// WBS05S is the same Body+ product, so it shares WBS05's server branches. Its own
-// serializer has not been emulated; the /measure values below are assumed to match.
+// WBS05S is the same Body+ product, so it shares WBS05's server branches. Real
+// WBS05S weigh-ins have synced to a YOW server; the /measure payload below is
+// WBS05's shape, not a captured WBS05S request.
 for (const model of ["WBS05", "WBS05S"]) test(`${model} imports local users, serves its display profile and accepts grouped weight/composition readings`, async () => {
   const h = await harness(model);
   try {

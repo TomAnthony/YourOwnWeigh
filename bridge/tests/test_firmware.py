@@ -112,6 +112,12 @@ class FirmwareTests(unittest.TestCase):
             damaged[index] ^= 1
             with self.assertRaises(ValueError, msg=hex(index)):
                 inspect(bytes(damaged), "WBS05S")
+        # A second record for a section is rejected, even with a valid header CRC.
+        duplicated = bytearray(release)
+        duplicated[0x50:0x64] = release[0x04:0x18]  # Bluetooth record -> app record
+        struct.pack_into("<I", duplicated, 0x64, zlib.crc32(duplicated[:0x64]))
+        with self.assertRaisesRegex(ValueError, "Duplicate WBS05S section"):
+            inspect(bytes(duplicated), "WBS05S")
         # Even with repaired CRCs, the bootloader and radios cannot be swapped.
         for record in (0x18, 0x3C, 0x50):
             damaged = bytearray(release)

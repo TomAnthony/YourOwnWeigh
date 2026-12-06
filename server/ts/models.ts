@@ -162,6 +162,12 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
   },
 };
 
+/** Body+ (WBS05) and its later WBS05S revision are one product: weight and
+ * composition screens, no heart-rate sensor, the same vendor defaults. */
+export function isBodyPlus(model: string | null | undefined): boolean {
+  return model === "WBS05" || model === "WBS05S";
+}
+
 export function scaleModel(model: string | null | undefined): ScaleModel | null {
   return model != null && Object.hasOwn(SCALE_MODELS, model) ? SCALE_MODELS[model] : null;
 }

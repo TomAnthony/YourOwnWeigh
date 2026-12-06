@@ -254,6 +254,10 @@ def inspect_wbs05s(data: bytes, p: dict, digest: str) -> dict:
         name = {0x100001: "app", 0x100004: "bl", 0x10000D: "wifi", 0x10000E: "bt"}.get(kind)
         if name is None:
             raise ValueError("Unknown WBS05S section tag")
+        if name in sections:
+            # One record per section, so no second record can stand in for one
+            # the bootloader reads.
+            raise ValueError("Duplicate WBS05S section record")
         if (
             not 0x68 <= start < start + size <= len(data)
             or zlib.crc32(data[start : start + size]) != crc
