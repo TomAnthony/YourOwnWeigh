@@ -264,34 +264,11 @@ class ScaleSession:
                 completeSetup=False, setTime=False, enrollment=False,
                 firmwareRead=False, otaDestinationRead=False,
             )
-        if self.model == "WBS05S":
-            # v100 adds WPP command 0x170 (owner server read/write): the injected
-            # handler writes the host into DBLIB item 2, which the stock URL
-            # builder already reads, so no DNS redirect is needed. Writes need the
-            # scale's setup window. A URL-scheme hook lets the stored transport
-            # select the builder's "http://" format; every stock call site passes
-            # https.
-            # Both transports are confirmed on hardware; no default override
-            # is needed (preselects HTTPS, as WBS05/WBS13 do). owner_firmware=
-            # (100,) gates server configuration to the YOW firmware. See
-            # firmware/wbs05s.
-            owner = version in self.spec.owner_firmware
-            known = version in self.spec.known_firmware
-            return dict(
-                ota=known, serverRead=owner, serverWrite=owner,
-                serverTransports=["http", "https"] if owner else [],
-                serverTransportDefault=None,
-                hostnameMaxBytes=self.spec.hostname_limit,
-                wifiWrite=known, wifiRead="ssid-only" if known else False,
-                wifiConnectionResult="device-reported" if known else False,
-                completeSetup=known, setTime=known,
-                enrollment=known and bool(self.identity["secret"]),
-                vendorFirmwareOfferRead=False,
-                firmwareRead=False, otaDestinationRead=False,
-            )
-        if self.model == "WBS05":
+        if self.model in ("WBS05", "WBS05S"):
             # The normal probe supplies the secret on stock and YOW firmware.
             # YOW uses local users; vendor import needs a client certificate.
+            # WBS05S (later Body+) has the same capabilities: its v100 adds the
+            # same 0x170 owner command, with writes gated on the setup window.
             owner = version in self.spec.owner_firmware
             known = version in self.spec.known_firmware
             return dict(

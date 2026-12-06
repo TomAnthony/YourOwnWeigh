@@ -338,6 +338,36 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     await transport.session.install(bytes(1200), lambda *args: None)
                 self.assertEqual(transport.sent, packets)
 
+    async def test_wbs05s_requires_matching_service_identity_and_reviewed_version(self):
+        # Each change alone must leave OTA and server writes off: a wrong name,
+        # bootloader or hardware; the other Body+ revision's service (WBS05's
+        # boot 6 identity on …-000d-…, or this boot 8 identity on WBS05's
+        # …-0005-…); or a firmware outside the reviewed set.
+        for changes in (
+            {"name": "Body"}, {"boot": 6}, {"boot": 4}, {"hardware": 1},
+            {"profile": "WBS05"}, {"profile": "WBS04"},
+            {"boot": 6, "profile": "WBS05S"},
+            {"firmware": 170}, {"firmware": 172}, {"firmware": 1651},
+        ):
+            with self.subTest(changes=changes):
+                options = dict(name="Body+", boot=8, firmware=171)
+                options.update({k: v for k, v in changes.items() if k != "profile"})
+                transport = MockTransport("WBS06")  # scanner's BLE candidate
+                transport.identity_only = True
+                transport.wpp_profile = changes.get("profile", "WBS05S")
+                frame = probe("WBS06", **options)
+                with patch(__name__ + ".probe", return_value=frame):
+                    identity = await transport.session.probe()
+                caps = identity["capabilities"]
+                self.assertFalse(caps["ota"])
+                self.assertFalse(caps["serverWrite"])
+                packets = list(transport.sent)
+                with self.assertRaises(ProtocolError):
+                    await transport.session.install(bytes(1200), lambda *args: None)
+                with self.assertRaises(ProtocolError):
+                    await transport.session.set_server("scale.example.net", "https")
+                self.assertEqual(transport.sent, packets)
+
     async def test_wbs05s_stock_is_recognised_and_flashable(self):
         # The later Body+ (bootloader 8, firmware 171) on its own …-000d-…
         # UUID pair has a reviewed patch set, so stock 171 is a known OTA source.
@@ -360,7 +390,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(caps["serverRead"])
         self.assertFalse(caps["serverWrite"])  # needs the YOW v100 owner command
         self.assertEqual(caps["serverTransports"], [])
-        self.assertIsNone(caps["serverTransportDefault"])
+        self.assertNotIn("serverTransportDefault", caps)
         # A supported identity negotiates MTU (0x155) after the 0x101 probe.
         self.assertEqual(len(transport.sent), 2)
         # Server config stays blocked even though the scale is flashable.
@@ -379,7 +409,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         for key in ("ota", "serverRead", "serverWrite", "wifiWrite", "completeSetup"):
             self.assertTrue(caps[key], key)
         self.assertEqual(caps["serverTransports"], ["http", "https"])
-        self.assertIsNone(caps["serverTransportDefault"])
+        self.assertNotIn("serverTransportDefault", caps)
         self.assertEqual(caps["hostnameMaxBytes"], 48)
 
     async def test_wbs05s_ota_install_streams_reviewed_frames(self):
