@@ -38,7 +38,7 @@ The below models are currently supported. Pull Requests to add more models are v
 | Body Smart | **WBS13** | v1311 | v103 | | |
 | Body | **WBS06** | v1181 | v127 | | |
 | Body+ | **WBS05** | v1651 | v100 | | |
-| Body+ (later revision) | **WBS05S** | v171 | v100 | | HTTP and HTTPS scale sync both confirmed on hardware; HTTPS is preselected. [Test status](firmware/wbs05s/v171/README.md#hardware-status). |
+| Body+ | **WBS05S** | v171 | v100 | | |
 | Body Cardio | **WBS04** | v2231 | v100 | [KindOfNerdy](https://github.com/KindOfNerdy) | |
 | Wireless Scale | **WBS03**<br>**(WS‑30)** | v921 | v102 | | HTTP only scale sync. |
 | Smart Body Analyzer | **WBS02**<br>**(WS‑50)** | v1721 | v1023 | [ionothanus](https://github.com/ionothanus) & [pufnstuf](https://github.com/pufnstuf) | HTTP only scale sync. |
@@ -164,7 +164,7 @@ I'm time poor, doing this for fun in my spare time, and wanted to actually relea
 ## Constraints And Current Limits
 
 - The firmware currently supports hostnames over a limited length. WBS06 is max 48 chars. WS-30 is  59 chars.
-- WBS06 HTTPS encrypts traffic but does not authenticate the server certificate or `CertificateVerify` signature. WS-30 uses plaintext HTTP. WBS05S HTTPS also leaves the server unauthenticated; its sync is confirmed on hardware. The bridge, browser and Withings migration client use ordinary verified HTTPS for remote services.
+- WBS06 HTTPS encrypts traffic but does not authenticate the server certificate or `CertificateVerify` signature. WS-30 uses plaintext HTTP. The bridge, browser and Withings migration client use ordinary verified HTTPS for remote services.
 - Save original firmware/device backups and a recovery plan before OTA. Bluetooth does not read full firmware or expose/control the destination bank. An inactive bank can still supply radio resources; do not erase it casually. [UART recovery tools](tools/README.md).
 
 ## Related Projects

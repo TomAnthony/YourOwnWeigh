@@ -31,7 +31,7 @@ Keep model, source hash, section layout and bootloader checks explicit. After ch
 
 ## Device Constraints
 
-[Hostname limits](Hostname-DNS-limits.md) apply even when Bluetooth can save a longer value. WBS06 and WBS13 support HTTP and HTTPS; WS-30 supports HTTP only. WBS05S supports HTTP and HTTPS (both confirmed on hardware); its HTTPS does not authenticate the server. WBS06 and WBS13's patched TLS encrypts traffic but does not authenticate the server certificate or CertificateVerify signature.
+[Hostname limits](Hostname-DNS-limits.md) apply even when Bluetooth can save a longer value. WBS06, WBS13 and WBS05S support HTTP and HTTPS; WS-30 supports HTTP only. WBS06, WBS13 and WBS05S's patched TLS encrypts traffic but does not authenticate the server certificate or CertificateVerify signature.
 
 Keep firmware backups and a recovery route before OTA. The application runs from internal flash, while radio resources can still be read from an external bank. OTA destination selection and boot selection are separate decisions. With valid gold-marked WBS06 slots, the observed updater chooses the lower-version slot; flags and validity affect other cases. Bluetooth neither exposes nor controls that choice. Use [model-specific UART tools](../tools/README.md) when exact bank contents matter.
 
