@@ -46,3 +46,10 @@ jobs:
           gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz dist/*.shortcut dist/SHA256SUMS dist/RELEASE-NOTES.md \
             --verify-tag --title "YourOwnWeigh $RELEASE_TAG" \
             --notes-file dist/RELEASE-NOTES.md "${options[@]}"
+
+  image:
+    needs: publish
+    uses: ./.github/workflows/yow-image.yml
+    permissions:
+      contents: read
+      packages: write

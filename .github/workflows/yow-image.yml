@@ -1,8 +1,12 @@
 name: Build YOW image
 
 # Builds the server container and pushes it to GHCR so any Docker host can pull
-# it. Runs on pushes to main (and manual dispatch); the job is guarded to the
-# upstream repo so forks never publish an image.
+# it. Pushes to main publish `edge` for testing. release.yml calls this workflow
+# after a version tag (v1.2.3) passed CI and the GitHub release was created; that
+# publishes `latest`, `1.2.3` and `1.2` (prerelease tags such as v1.2.3-rc.1 only
+# get their own version tag). A manual dispatch builds the selected branch under
+# its branch name (`edge` for main). The job is guarded to the upstream repo so
+# forks never publish an image on their own.
 on:
   push:
     branches: [main]
@@ -12,9 +16,11 @@ on:
       - "package.json"
       - "package-lock.json"
       - "docker/**"
+      - "!docker/**/*.md"
       - ".dockerignore"
       - ".github/workflows/yow-image.yml"
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   build-push:
@@ -45,6 +51,20 @@ jobs:
         id: owner
         run: echo "name=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.owner.outputs.name }}/yourownweigh
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=branch,enable=${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+            type=raw,value=${{ github.sha }}
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
@@ -52,6 +72,5 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ghcr.io/${{ steps.owner.outputs.name }}/yourownweigh:latest
-            ghcr.io/${{ steps.owner.outputs.name }}/yourownweigh:${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
