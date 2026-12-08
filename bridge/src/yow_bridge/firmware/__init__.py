@@ -20,6 +20,17 @@ from .. import USER_AGENT
 RELEASES = {
     # Body+ v100: pinned OTA candidate, awaiting the first hardware test.
     "WBS05": (100, "0fb9543739ca4c17eadcb2225ae3b1ee0d48b136bdf57507b1f9c2206ed1b483"),
+    # Later Body+ (bootloader 8, stock fw 171) on its own container. v100 applies
+    # owner HTTPS support (ported from WBS13), disables the stock server-triggered
+    # Wi-Fi firmware download/flash (as on WBS04/WBS05/WBS06; Bluetooth OTA is a
+    # separate mechanism and unaffected), replaces the startup Hello bitmap with
+    # the WBS06 smiley (as on WBS05), remaps the version to 100 and adds one 4 KiB
+    # application extension: WPP command 0x170 (owner server read/write, writes
+    # gated on the setup window) and a URL-scheme hook that lets a stored "http"
+    # owner record select plain HTTP. Generated from the public CDN stock.
+    # This exact image is confirmed on hardware: OTA, owner write/readback and
+    # weigh-in sync over both HTTP and HTTPS. See firmware/wbs05s and #19.
+    "WBS05S": (100, "09522bfa560739ce43d976076562f1324046948540092dc92830e73a38b4751e"),
     "WBS06": (127, "419aeafa0ab3a60197dfc6909b27381477498ac3688cd147ae0d675cf5a6b808"),
     "WBS03": (102, "97d0bbd2cbbdfb81872f05aa6a395d2c3c856553ec3ecf89e679a1fc6dabb34a"),
     "WBS13": (103, "c04427e3ce4278334ae8ef34874c4e69b8936917add8f6f5dc0255df6edf45e4"),
@@ -78,6 +89,8 @@ def inspect(data: bytes, model: str) -> dict:
         raise ValueError("Image size outside model bounds")
     if model == "WBS13":
         return inspect_wbs13(data, p, h)
+    if model == "WBS05S":
+        return inspect_wbs05s(data, p, h)
     stock = STOCK_PROFILES.get((model, h))
 
     def u(offset):
@@ -212,6 +225,84 @@ def inspect_wbs13(data: bytes, p: dict, digest: str) -> dict:
         model="WBS13", version=version, size=len(data), sha256=digest,
         bootloader=p["bootloader"], classification=classification,
         releaseId=f"WBS13-{version}" if classification == "known_release" else None,
+    )
+
+
+def inspect_wbs05s(data: bytes, p: dict, digest: str) -> dict:
+    """Later Body+ (WBS05S) container, distinct from the legacy scale layout.
+
+    A 0x00600001 marker, 20-byte section records (app/bl/wifi/bt) with a 16-byte
+    end marker, a header CRC at 0x64, and a trailing non-vendor hash. CRCs guard
+    integrity; only the application may differ from the reviewed stock baseline,
+    so a patched image can never swap the radio or bootloader bank.
+    """
+    if struct.unpack_from("<I", data, 0)[0] != 0x00600001:
+        raise ValueError("Invalid WBS05S container header")
+    if struct.unpack_from("<I", data, 0x64)[0] != zlib.crc32(data[:0x64]):
+        raise ValueError("WBS05S header CRC mismatch")
+    sections: dict[str, tuple[int, int, int, int]] = {}
+    resources = []  # non-application sections in container order: (tag, start, size, version)
+    end_off = None
+    offset = 0x04
+    while offset + 4 <= 0x64:
+        tag = struct.unpack_from("<I", data, offset)[0]
+        if tag == 0x000C000A:  # 16-byte end marker: container end, size 0x40
+            end_off = struct.unpack_from("<I", data, offset + 4)[0]
+            offset += 16
+            continue
+        kind, start, size, crc, version = struct.unpack_from("<5I", data, offset)
+        name = {0x100001: "app", 0x100004: "bl", 0x10000D: "wifi", 0x10000E: "bt"}.get(kind)
+        if name is None:
+            raise ValueError("Unknown WBS05S section tag")
+        if name in sections:
+            # One record per section, so no second record can stand in for one
+            # the bootloader reads.
+            raise ValueError("Duplicate WBS05S section record")
+        if (
+            not 0x68 <= start < start + size <= len(data)
+            or zlib.crc32(data[start : start + size]) != crc
+        ):
+            raise ValueError(f"WBS05S {name} section bounds/CRC invalid")
+        sections[name] = (start, size, crc, version)
+        if name != "app":
+            resources.append((kind, start, size, version))
+        offset += 20
+    if end_off is None or {"app", "bl", "wifi", "bt"} - sections.keys():
+        raise ValueError("WBS05S container is missing sections")
+    app_start, app_size, app_crc, version = sections["app"]
+    if (
+        app_start != 0x68
+        or struct.unpack_from("<I", data, 0x10)[0] != app_crc
+        or struct.unpack_from("<I", data, app_start)[0] != p["stackPointer"]
+        or not struct.unpack_from("<I", data, app_start + 4)[0] & 1
+        or struct.unpack_from("<I", data, app_start + app_size - 4)[0] != version
+        or not 0 < version <= 0xFFFFFF
+    ):
+        raise ValueError("WBS05S application identity/version mismatch")
+    bt_start, bt_size = sections["bt"][0], sections["bt"][1]
+    if bt_start + bt_size != end_off or end_off + 64 > len(data):
+        raise ValueError("WBS05S container end/hash bounds invalid")
+    if len(resources) != len(p["resources"]):
+        raise ValueError("WBS05S resource count differs from model baseline")
+    for (kind, start, size, version_field), expected in zip(resources, p["resources"]):
+        if (kind, size, version_field, sha(data[start : start + size])) != (
+            expected["type"], expected["size"], expected["version"], expected["sha256"]
+        ):
+            raise ValueError("WBS05S radio/bootloader differs from model baseline")
+    classification = (
+        "known_release" if digest == p["outputSha256"]
+        else "known_stock" if digest == p["sourceSha256"]
+        else "custom"
+    )
+    return dict(
+        model="WBS05S",
+        version=version,
+        size=len(data),
+        sha256=digest,
+        bootloader=p["bootloader"],
+        classification=classification,
+        releaseId=f"WBS05S-{version}" if classification == "known_release" else None,
+        releaseStatus=p.get("releaseStatus", "released") if classification == "known_release" else None,
     )
 
 

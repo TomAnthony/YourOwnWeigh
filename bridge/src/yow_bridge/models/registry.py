@@ -39,6 +39,26 @@ MODELS: dict[str, ModelSpec] = {
         hostname_limit=48,
         display="Body+",
     ),
+    "WBS05S": ModelSpec(
+        # Later Body+ revision: bootloader 8, stock firmware 171, its own BLE
+        # WPP UUID pair (…-000d-…) and container layout. Stock 171 flashes; the
+        # patch set remaps the version to 100 (like every other model). v100 adds
+        # WPP command 0x170 (owner-hostname injection): the handler writes the
+        # host into DBLIB item 2, which the stock URL builder already reads, so
+        # the server is set by a WPP owner write — no DNS redirect — and
+        # serverRead/Write are enabled for v100. See firmware/wbs05s and issue #19.
+        transport="ble",
+        name=re.compile(r"\ABody\+\Z"),
+        bootloader=8,
+        hardware=0xFFFFFF,
+        require_modern=False,
+        mtu=20,
+        export_format="YOW-BLE-device-v1",
+        owner_firmware=(100,),
+        known_firmware=(171, 100),
+        hostname_limit=48,
+        display="Body+ (WBS05S)",
+    ),
     "WBS06": ModelSpec(
         transport="ble",
         name=re.compile(r"\ABody\Z"),

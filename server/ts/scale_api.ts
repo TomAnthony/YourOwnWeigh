@@ -1,6 +1,6 @@
 /** Shared scale ingestion, with model-specific authentication/responses. */
 import { ws30MD5 } from "./ws30_md5.ts";
-import { scaleModel } from "./models.ts";
+import { isBodyPlus, scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
 import {
   backfillRecognitionWeights,
@@ -324,7 +324,7 @@ export async function roster(
         cr: u.reference_weight_at ?? u.created_at,
         att: 0,
         // Body+ has weight/composition screens, but no heart-rate sensor.
-        cs: composition ? (scale.model === "WBS05" ? "2,1" : "2,1,3") : "2",
+        cs: composition ? (isBodyPlus(scale.model) ? "2,1" : "2,1,3") : "2",
       };
     });
   }
@@ -673,7 +673,7 @@ async function fixture(
     // preserves imported screen selections; local rosters supply their own.
     if (endpoint === "weather") {
       await audit(env.DB, scale.id, endpoint, "suppressed").run();
-      return json({ status: 0, body: scale.model === "WBS05" ? { series: [] } : {} });
+      return json({ status: 0, body: isBodyPlus(scale.model) ? { series: [] } : {} });
     }
     let body: object = endpoint === "summary" ? [] : {};
     if (endpoint === "screen") {
