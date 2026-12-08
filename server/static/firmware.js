@@ -574,7 +574,7 @@
       if (data.kind === "progress") {
         const p = data.progress;
         progressMessage(
-          `${p.stage.replaceAll("_", " ")} ${p.bytesTotal ? `· ${Math.round((p.bytesDone / p.bytesTotal) * 100)}%` : ""}`,
+          `${p.stage.replaceAll("_", " ")}${p.bytesTotal ? ` · ${Math.round((p.bytesDone / p.bytesTotal) * 100)}%` : ""}`,
         );
         $("operation-progress").hidden = !p.bytesTotal;
         if (p.bytesTotal)
