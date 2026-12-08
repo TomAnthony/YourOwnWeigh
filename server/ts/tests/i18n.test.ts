@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
@@ -15,7 +15,8 @@ import {
   translateMessage,
   translator,
 } from "../i18n.ts";
-import { scaleBatteries, timeLabel, weightLabel } from "../ui.ts";
+import { METRICS } from "../metrics.ts";
+import { metricUnit, scaleBatteries, timeLabel, weightLabel } from "../ui.ts";
 import { scalesWorkspace } from "../integrated_ui.ts";
 
 test("Accept-Language picks the best supported language", () => {
@@ -76,16 +77,57 @@ test("firmware.js strings in the catalog still exist in the script", () => {
     new URL("../../static/firmware.js", import.meta.url),
     "utf8",
   );
-  const pairs = clientTranslations("de", "fw.");
-  assert.ok(pairs.length > 100);
-  for (const [english] of pairs) {
-    // Bridge stage names arrive from the bridge, not from this script.
-    if (/^[a-z]/.test(english)) continue;
-    for (const part of english.split(/\{\w+\}/))
+  const english = translator("en");
+  const keys = MESSAGE_KEYS.filter((key) => key.startsWith("fw."));
+  assert.ok(keys.length > 100);
+  for (const key of keys) {
+    // Stage names arrive from the bridge, not from this script.
+    if (key.startsWith("fw.stage")) continue;
+    for (const part of english(key).split(/\{\w+\}/))
       if (part.trim().length > 3)
         assert.ok(script.includes(part), `firmware.js lacks "${part}"`);
   }
   assert.deepEqual(clientTranslations("en", "fw."), []);
+});
+
+test("every progress stage the bridge or page reports has a translation", () => {
+  const bridge = new URL("../../../bridge/src/yow_bridge/", import.meta.url);
+  const sources = readdirSync(bridge, { recursive: true })
+    .filter((file) => String(file).endsWith(".py"))
+    .map((file) => readFileSync(new URL(String(file), bridge), "utf8"));
+  sources.push(
+    readFileSync(new URL("../../static/firmware.js", import.meta.url), "utf8"),
+  );
+  // Stages are reported as literals: progress("…") or stage="…" / stage: "…".
+  const stages = new Set(
+    sources.flatMap((source) =>
+      [
+        ...source.matchAll(
+          /\bprogress\(\s*"([^"]+)"|\bstage(?:=|: )"([^"]+)"/g,
+        ),
+      ].map((match) => (match[1] ?? match[2]).replaceAll("_", " ")),
+    ),
+  );
+  assert.ok(stages.has("Firmware Ready") && stages.has("transferring"));
+  const english = translator("en");
+  const translated = new Set(
+    MESSAGE_KEYS.filter((key) => key.startsWith("fw.stage")).map((key) =>
+      english(key),
+    ),
+  );
+  for (const stage of stages)
+    assert.ok(translated.has(stage), `no fw.stage key for "${stage}"`);
+  for (const stage of translated)
+    assert.ok(stages.has(stage), `fw.stage key for unused "${stage}"`);
+});
+
+test("metric units follow the display language", () => {
+  const unit = (key: string, language: "en" | "de") =>
+    metricUnit(METRICS.find((m) => m.key === key)!, translator(language));
+  assert.equal(unit("metabolic_age_years", "de"), "Jahre");
+  assert.equal(unit("basal_metabolic_rate_kcal", "de"), "kcal/Tag");
+  assert.equal(unit("basal_metabolic_rate_kcal", "en"), "kcal/day");
+  assert.equal(unit("heart_rate_bpm", "de"), "bpm");
 });
 
 test("dates and weights follow the display language", () => {

@@ -88,6 +88,15 @@ const decimal = (value: number, digits: number, language: Language) =>
 /** Translated name of a metric. */
 export const metricName = (metric: Metric, t: Translate = translator("en")) =>
   t(`metric.${metric.key}` as MessageKey);
+const UNIT_KEYS: Partial<Record<Metric["unit"], MessageKey>> = {
+  years: "unit.years",
+  "kcal/day": "unit.kcalPerDay",
+};
+/** Translated unit of a metric; symbols such as kg, % or bpm stay as they are. */
+export const metricUnit = (metric: Metric, t: Translate = translator("en")) => {
+  const key = UNIT_KEYS[metric.unit];
+  return key ? t(key) : metric.unit;
+};
 export function weightLabel(
   row: Row,
   unit: string,
@@ -140,7 +149,7 @@ function metricLabel(
               weightUnit,
               language,
             )
-          : `${new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits: 2 }).format(m.value * 10 ** m.unit)}${metric.unit === "index" ? "" : ` ${e(metric.unit)}`}`;
+          : `${new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits: 2 }).format(m.value * 10 ** m.unit)}${metric.unit === "index" ? "" : ` ${e(metricUnit(metric, t))}`}`;
       return matches.length > 1
         ? `${value} (${e(t("reading.position", { position: m.position ?? t("reading.positionUnspecified") }))})`
         : value;
