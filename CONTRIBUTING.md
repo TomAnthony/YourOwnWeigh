@@ -40,6 +40,22 @@ Once you have those, you need to patch that firmware to:
 
 When submitting a PR _please confirm your model as read physically from the device, and that you've tested the firmware end to end on that device_.
 
+## Translations
+
+All UI text lives in `server/ts/i18n.ts`. English (`en`) is the source catalog and the fallback.
+
+- Every other catalog is typed `Record<MessageKey, string>`, so `npm run server:typecheck` fails when a key is missing.
+- Keep placeholders such as `{model}` as they are.
+- The firmware page script (`server/static/firmware.js`) and the bridge write English. The server hands the page the `fw.` and `msg.` pairs, and the page translates text as it appears. A new bridge progress stage needs a `fw.stage…` key.
+- Keep terms consistent within a catalog. The German one, for example, uses the informal "du" and "Personen" for the people on a scale.
+
+To add a language:
+
+1. Add its code to `LANGUAGES`.
+2. Add a catalog typed `Record<MessageKey, string>` next to `de` and register it in `CATALOGS`.
+3. Add its locale for dates and numbers to `LOCALES` and its own name to `LANGUAGE_NAMES`.
+4. Run `npm run server:typecheck` and `npm run server:test` (`server/ts/tests/i18n.test.ts` covers the catalogs).
+
 
 # AI Usage
 
