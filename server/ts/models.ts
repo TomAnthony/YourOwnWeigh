@@ -124,6 +124,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    rechargeable: false,
   },
   WBS03: {
     transport: "classic",
