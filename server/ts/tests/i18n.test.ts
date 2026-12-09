@@ -69,6 +69,13 @@ test("server messages are translated when shown", () => {
     translateMessage("User Jane Doe added as stable scale ID 7", "de"),
     "Person Jane Doe mit fester Waagen-ID 7 angelegt",
   );
+  for (const count of [1, 7]) {
+    const english = `This scale already keeps ${count} Withings ${count === 1 ? "person" : "people"} not imported here; a scale can have at most eight users`;
+    assert.match(
+      translateMessage(english, "de"),
+      new RegExp(`^Diese Waage behält bereits ${count} Withings-Person`),
+    );
+  }
   assert.equal(translateMessage("Something new", "de"), "Something new");
 });
 
