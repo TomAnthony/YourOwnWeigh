@@ -428,6 +428,10 @@ const en = {
   "msg.supplyALabelAndExactScale": "Supply a label and exact scale secret",
   "msg.syncApiNowUsesTheAdmin": "Sync API now uses the admin password",
   "msg.syncPasswordsDoNotMatch": "Sync passwords do not match",
+  "msg.thisScaleAlreadyKeepsOneWithings":
+    "This scale already keeps 1 Withings person not imported here; a scale can have at most eight users",
+  "msg.thisScaleAlreadyKeepsWithings":
+    "This scale already keeps {count} Withings people not imported here; a scale can have at most eight users",
   "msg.tooManyAttemptsTryAgainIn":
     "Too many attempts; try again in ten minutes",
   "msg.unassignedReadingDeleted": "Unassigned reading deleted",
@@ -1130,6 +1134,10 @@ const de: Record<MessageKey, string> = {
     "Gib einen Namen und das genaue Secret der Waage an",
   "msg.syncApiNowUsesTheAdmin": "Die Sync-API nutzt jetzt das Admin-Passwort",
   "msg.syncPasswordsDoNotMatch": "Die Sync-Passwörter stimmen nicht überein",
+  "msg.thisScaleAlreadyKeepsOneWithings":
+    "Diese Waage behält bereits 1 Withings-Person, die hier nicht importiert wurde; eine Waage kann höchstens acht Personen haben",
+  "msg.thisScaleAlreadyKeepsWithings":
+    "Diese Waage behält bereits {count} Withings-Personen, die hier nicht importiert wurden; eine Waage kann höchstens acht Personen haben",
   "msg.tooManyAttemptsTryAgainIn":
     "Zu viele Versuche; versuche es in zehn Minuten erneut",
   "msg.unassignedReadingDeleted": "Nicht zugeordnete Messung gelöscht",
