@@ -24,7 +24,7 @@ import {
   translator,
   type MessageKey,
 } from "./i18n.ts";
-import { scaleModel } from "./models.ts";
+import { SCALE_MODELS, scaleModel } from "./models.ts";
 import {
   APPENDS_LOCAL_USERS,
   handleScaleRequest,
@@ -1336,13 +1336,20 @@ async function enrollDevice(
   return saved;
 }
 async function queueRosterEdits(db: D1Database) {
+  const classicRoster = Object.keys(SCALE_MODELS).filter(
+    (model) => SCALE_MODELS[model].classicRoster,
+  );
   for (const scale of await rows(
     db,
-    "SELECT * FROM scales WHERE model IN ('WBS06','WBS04') AND settings_ready=1 AND roster_snapshot IS NOT NULL",
+    "SELECT * FROM scales WHERE roster_snapshot IS NOT NULL AND " +
+      "((model IN ('WBS06','WBS04') AND settings_ready=1) OR " +
+      `model IN (${classicRoster.map(() => "?").join(",")}))`,
+    ...classicRoster,
   )) {
-    // Both models also carry local users outside their seed roster, so any
+    // WBS06 and WBS04 also carry local users outside their seed roster, so any
     // user change (added, edited, moved off this scale) may alter what they
-    // receive.
+    // receive. Classic-roster models never set settings_ready, and their
+    // seed people are overlaid with the current user data on every session.
     try {
       await roster({ DB: db }, scale as any);
       await run(db, "UPDATE scales SET roster_enabled=1 WHERE id=?", scale.id);
@@ -2476,8 +2483,18 @@ async function browserPost(
           zoneTriplet(timeZone);
         }
         if (scaleModel(scale.model)?.classicGates) {
-          if (formText(form, "roster_enabled") === "1")
-            throw new Error("On-scale roster delivery is not implemented for this model");
+          if (formText(form, "roster_enabled") === "1") {
+            if (!scaleModel(scale.model)?.classicRoster)
+              throw new Error(
+                "On-scale roster delivery is not implemented for this model",
+              );
+            await roster({ DB: db }, scale as any);
+            await run(
+              db,
+              "UPDATE scales SET roster_enabled=1 WHERE id=?",
+              id,
+            );
+          }
           await run(
             db,
             "UPDATE scales SET label=?,time_zone=? WHERE id=?",
@@ -2511,8 +2528,8 @@ async function browserPost(
           weight > 255
         )
           throw new Error("Invalid scale settings");
-        const roster = formText(form, "roster_enabled") === "1" ? 1 : 0;
-        if (roster) safeRoster(scale, await activeMembers(db, id));
+        const rosterEnabled = formText(form, "roster_enabled") === "1" ? 1 : 0;
+        if (rosterEnabled) safeRoster(scale, await activeMembers(db, id));
         await run(
           db,
           "UPDATE scales SET label=?,goff=?,dst=?,ngoff=?,time_zone=?,feature_mask=?,debug_mask=0,beta_ws=?,temp_code=?,weight_code=?,settings_ready=?,roster_enabled=? WHERE id=?",
@@ -2526,7 +2543,7 @@ async function browserPost(
           tmp,
           weight,
           formText(form, "settings_ready") === "1" ? 1 : 0,
-          roster,
+          rosterEnabled,
           id,
         );
         return go(`/scales#scale-${id}`, "Scale configuration saved");
