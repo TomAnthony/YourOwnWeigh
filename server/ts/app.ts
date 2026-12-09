@@ -25,7 +25,13 @@ import {
   type MessageKey,
 } from "./i18n.ts";
 import { scaleModel } from "./models.ts";
-import { handleScaleRequest, zoneTriplet, roster, screenIds } from "./scale_api.ts";
+import {
+  APPENDS_LOCAL_USERS,
+  handleScaleRequest,
+  zoneTriplet,
+  roster,
+  screenIds,
+} from "./scale_api.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -748,6 +754,13 @@ function captureSettings(
   };
 }
 
+function snapshotIds(snapshot: string | null): number[] {
+  if (!snapshot) return [];
+  const entries = parseJson(snapshot);
+  return Array.isArray(entries)
+    ? entries.map((entry: Row) => Number(entry?.id))
+    : [];
+}
 async function updateMemberships(
   db: D1Database,
   userId: number,
@@ -767,14 +780,14 @@ async function updateMemberships(
     );
     if ((count?.count ?? 0) >= 8)
       throw new Error("A scale can have at most eight users");
-    // A WBS06 also keeps seed people that were never imported locally, and
-    // its roster cannot exceed eight people in total (see roster()).
+    // WBS04/WBS06 also keep seed people that were never imported locally, and
+    // their roster cannot exceed eight people in total (see roster()).
     const scale = await one<{ model: string; roster_snapshot: string | null }>(
       db,
       "SELECT model,roster_snapshot FROM scales WHERE id=?",
       id,
     );
-    if (scale?.model === "WBS06" && scale.roster_snapshot) {
+    if (scale && APPENDS_LOCAL_USERS.has(scale.model) && scale.roster_snapshot) {
       const seed = parseJson(scale.roster_snapshot);
       const ids = Array.isArray(seed) ? seed.map((u: Row) => u.id) : [];
       const known = ids.length
@@ -1322,16 +1335,14 @@ async function enrollDevice(
   ).run();
   return saved;
 }
-async function queueRosterEdits(db: D1Database, userId: number) {
+async function queueRosterEdits(db: D1Database) {
   for (const scale of await rows(
     db,
     "SELECT * FROM scales WHERE model IN ('WBS06','WBS04') AND settings_ready=1 AND roster_snapshot IS NOT NULL",
   )) {
-    const baseline = JSON.parse(scale.roster_snapshot);
-    // WBS06 also carries local users outside its seed roster, so any user
-    // change (added, edited, moved off this scale) may alter what it receives.
-    if (scale.model !== "WBS06" && !baseline.some((u: Row) => u.id === userId))
-      continue;
+    // Both models also carry local users outside their seed roster, so any
+    // user change (added, edited, moved off this scale) may alter what they
+    // receive.
     try {
       await roster({ DB: db }, scale as any);
       await run(db, "UPDATE scales SET roster_enabled=1 WHERE id=?", scale.id);
@@ -2596,10 +2607,21 @@ async function browserPost(
         db,
         "SELECT COALESCE(MAX(id),0)+1 AS id FROM users",
       );
-      const id = Math.max(
+      // Seed people skipped during import keep their Withings IDs on the
+      // scale; a local user with the same ID would replace them in roster().
+      const seeds = new Set(
+        (
+          await rows<{ roster_snapshot: string }>(
+            db,
+            "SELECT roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+          )
+        ).flatMap((scale) => snapshotIds(scale.roster_snapshot)),
+      );
+      let id = Math.max(
         highest?.id ?? 1,
         Number((await setting(db, "next_local_user_id")) ?? "1"),
       );
+      while (seeds.has(id)) id++;
       if (id > 2147483647) throw new Error("No user IDs remain");
       const memberships = await updateMemberships(db, id, user.scales);
       await db.batch([
@@ -2621,7 +2643,7 @@ async function browserPost(
         ...memberships,
         saveSetting(db, "next_local_user_id", String(id + 1)),
       ]);
-      await queueRosterEdits(db, id);
+      await queueRosterEdits(db);
       return go("/users", `User ${user.name} added as stable scale ID ${id}`);
     }
     const userDelete = /^\/users\/(\d+)\/delete$/.exec(path);
@@ -2707,7 +2729,7 @@ async function browserPost(
           db.prepare("UPDATE users SET active=0 WHERE id=?").bind(id),
           db.prepare("DELETE FROM scale_users WHERE user_id=?").bind(id),
         ]);
-        await queueRosterEdits(db, id);
+        await queueRosterEdits(db);
         return go("/users", "User retired; historical readings remain");
       }
       const user = parsedUser(form);
@@ -2729,7 +2751,7 @@ async function browserPost(
           ),
         ...memberships,
       ]);
-      await queueRosterEdits(db, id);
+      await queueRosterEdits(db);
       return go(
         "/users",
         "User updated; roster edits will be sent to supported scales on their next connection",
@@ -2751,7 +2773,7 @@ async function browserPost(
       ]);
       if (result.meta.changes !== 1)
         throw new Error("Reading is missing or already assigned");
-      await queueRosterEdits(db, userId);
+      await queueRosterEdits(db);
       return go("/readings", "Reading assigned");
     }
     const readingDelete = /^\/readings\/(\d+)\/delete$/.exec(path);
