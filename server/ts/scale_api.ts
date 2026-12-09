@@ -2,6 +2,7 @@
 import { ws30MD5 } from "./ws30_md5.ts";
 import { scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
+import { ws50Composition, type CompositionUser } from "./ws50_composition.ts";
 import {
   backfillRecognitionWeights,
   refreshRecognitionWeight,
@@ -517,7 +518,10 @@ async function newSession(
     );
   }
   let users: object[] | undefined;
-  if (!classic && (scale.roster_enabled || model?.localRoster)) {
+  if (
+    (!classic || model?.classicRoster) &&
+    (scale.roster_enabled || model?.localRoster)
+  ) {
     try {
       users = await roster(env, scale);
     } catch {
@@ -593,7 +597,7 @@ async function newSession(
       ),
     );
   }
-  if (!classic && scale.roster_enabled) {
+  if ((!classic || model?.classicRoster) && scale.roster_enabled) {
     statements.push(
       env.DB.prepare(
         `UPDATE scales SET roster_enabled=0,roster_last_sent_at=? WHERE id=? AND ${present}`,
@@ -1018,6 +1022,38 @@ async function measure(
   } else if (parsed.candidates.length > 1) {
     attribution = "ambiguous";
   }
+  // The scale computes fat from this person's roster entry, so the mode is the
+  // `fm` it was last sent; a person without an entry gets no derived values.
+  let composition: { user: CompositionUser; mode: number } | null = null;
+  if (scale.model === "WBS02" && userId !== null) {
+    const person = await env.DB.prepare(
+      "SELECT height_cm,birth_date,age_years,sex FROM users WHERE id=?",
+    )
+      .bind(userId)
+      .first<{
+        height_cm: number;
+        birth_date: string | null;
+        age_years: number;
+        sex: number;
+      }>();
+    const entry = (
+      scale.roster_snapshot ? JSON.parse(scale.roster_snapshot) : []
+    ).find((item: { id: number }) => item.id === userId);
+    if (person && typeof entry?.fm === "number")
+      composition = {
+        user: {
+          height_cm: person.height_cm,
+          // Same expression roster() sends as `agt`; the scale keeps the value
+          // from the last roster push, so the two can drift apart by the time
+          // since then.
+          age: person.birth_date
+            ? ageFromDOB(person.birth_date)
+            : person.age_years,
+          sex: person.sex,
+        },
+        mode: entry.fm & 0x7f,
+      };
+  }
 
   const timestamp = now();
   const digests: string[] = [];
@@ -1068,6 +1104,12 @@ async function measure(
       group.meastime >= 946684800 && group.meastime <= timestamp + 86400
         ? "trusted"
         : "untrusted";
+    // Backup restore requires group_json.measures to equal measures_json, so
+    // derived values go into both; the payload hash above stays on the upload.
+    const derived = composition
+      ? ws50Composition(group.measures, composition.user, composition.mode)
+      : [];
+    const measures = [...group.measures, ...derived];
     statements.push(
       env.DB.prepare(
         "INSERT INTO readings(scale_id,user_id,attribution,candidate_ids,attribstatus,meastime," +
@@ -1084,8 +1126,8 @@ async function measure(
         quality,
         group.weight?.value ?? null,
         group.weight?.unit ?? null,
-        JSON.stringify(group.measures),
-        JSON.stringify(group.raw),
+        JSON.stringify(measures),
+        JSON.stringify(derived.length ? { ...group.raw, measures } : group.raw),
         digest,
         timestamp,
         timestamp,

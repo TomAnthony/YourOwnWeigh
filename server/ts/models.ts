@@ -26,10 +26,14 @@ export interface ScaleModel {
   /** Owner-firmware versions that enable server write (http-only for classic). */
   ownerFirmware: readonly number[];
   hostnameLimit: number;
-  /** Classic models skip the settings-fixture and roster gates. */
+  /** Classic models count as ready without imported settings fixtures and keep
+   * their on-scale settings: the config form changes only the name, the time
+   * zone and, with `classicRoster`, roster delivery. */
   classicGates: boolean;
   /** Build the roster from selected household users, without vendor import. */
   localRoster: boolean;
+  /** Classic-transport model that accepts the roster in the session reply. */
+  classicRoster: boolean;
   /** Built-in rechargeable battery (charge) rather than replaceable cells. */
   rechargeable: boolean;
 }
@@ -50,6 +54,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    classicRoster: false,
     rechargeable: false,
   },
   WBS13: {
@@ -67,6 +72,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    classicRoster: false,
     rechargeable: false,
   },
   WBS04: {
@@ -84,6 +90,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    classicRoster: false,
     rechargeable: true,
   },
   WBS05: {
@@ -101,6 +108,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    classicRoster: false,
     rechargeable: false,
   },
   WBS03: {
@@ -118,6 +126,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    classicRoster: false,
     rechargeable: false,
   },
   WBS02: {
@@ -135,6 +144,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    classicRoster: true,
     rechargeable: false,
   },
 };

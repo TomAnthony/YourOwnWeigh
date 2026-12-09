@@ -24,7 +24,9 @@ Each reading includes:
   `water_mass_kg`, `bone_mass_kg`, `heart_rate_bpm`, `visceral_fat_index`,
   `basal_metabolic_rate_kcal` (kcal/day), `metabolic_age_years`,
   `pulse_wave_velocity_mps` and `vascular_age_years`. Only values actually
-  received are included. No body-fat percentage is inferred from mass.
+  received are included, and no body-fat percentage is inferred from mass. The
+  exception is WS-50, which never uploads fat: the server derives types 6, 8 and 5
+  from its weight and impedance and marks those `measures` items `derived: true`.
 - `measures`: the original integer `type`, `value`, `unit`, and any additional
   fields such as `position`. Physical value is `value × 10^unit`. Unknown type IDs
   are retained here without guessed labels. If several positions share a type,

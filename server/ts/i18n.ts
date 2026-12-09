@@ -232,6 +232,8 @@ const en = {
     "Internal protocol settings. The selected time zone supplies clock offsets automatically.",
   "scales.classicRetains":
     "This model retains its internal settings and on-scale users.",
+  "scales.classicRetainsSettings":
+    "This model retains its internal settings.",
   "scales.saveSettings": "Save Settings",
   "scales.finishImport": "Finish Device Import",
   "scales.importUsers": "Import Users From Withings",
@@ -921,6 +923,8 @@ const de: Record<MessageKey, string> = {
     "Interne Protokolleinstellungen. Die gewählte Zeitzone liefert die Zeitversätze automatisch.",
   "scales.classicRetains":
     "Dieses Modell behält seine internen Einstellungen und die Personen auf der Waage.",
+  "scales.classicRetainsSettings":
+    "Dieses Modell behält seine internen Einstellungen.",
   "scales.saveSettings": "Einstellungen speichern",
   "scales.finishImport": "Geräteimport abschließen",
   "scales.importUsers": "Personen aus Withings importieren",
