@@ -19,6 +19,19 @@ document.addEventListener("click", (event) => {
     close.closest("dialog")?.close();
     return;
   }
+  const move = event.target.closest("[data-move-screen]");
+  if (move) {
+    // Reorder a person's scale screens; checked boxes submit in list order.
+    const row = move.closest("li");
+    const up = move.dataset.moveScreen === "up";
+    const other = up ? row.previousElementSibling : row.nextElementSibling;
+    if (other && !other.classList.contains("screen-fixed")) {
+      if (up) other.before(row);
+      else other.after(row);
+      move.focus();
+    }
+    return;
+  }
   const tab = event.target.closest("[data-tab-target]");
   if (tab) {
     const group = tab.closest("[data-tab-group]");

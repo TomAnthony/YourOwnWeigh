@@ -3,6 +3,12 @@ import { ws30MD5 } from "./ws30_md5.ts";
 import { scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
 import {
+  screenChoice,
+  screenIds,
+  shownScreens,
+  type ScreenChoice,
+} from "./screens.ts";
+import {
   backfillRecognitionWeights,
   refreshRecognitionWeight,
 } from "./recognition.ts";
@@ -51,14 +57,8 @@ const encoder = new TextEncoder();
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Screen IDs from a roster `cs` field ("2,1,3"; "" means none). Returns null
- * when the value is missing or malformed, so callers can reject it. */
-export function screenIds(cs: unknown): number[] | null {
-  if (cs === "") return [];
-  if (typeof cs !== "string" || !/^\d{1,5}(,\d{1,5}){0,31}$/.test(cs))
-    return null;
-  return cs.split(",").map(Number);
-}
+export { screenIds };
+
 /** Battery percentage from a session form: exactly one whole number 0-100. */
 export function batteryLevel(params: URLSearchParams): number | null {
   const values = params.getAll("batterylvl");
@@ -286,21 +286,32 @@ function ageFromDOB(value: string): number {
   return Math.round(((midnight - born) / 86400000 / 365.2425) * 10) / 10;
 }
 
-/** Overlay explicit local edits while preserving people skipped at import.
+type RosterEntry = {
+  /** Roster entry with the screen list (`cs`) the scale gets by default. */
+  entry: Record<string, any>;
+  /** Local user behind the entry; null for a seed person never imported. */
+  userId: number | null;
+  /** The person's stored screen choice for this scale, if any. */
+  screens: unknown;
+};
+
+/** The people a scale receives, before their screen choices are applied.
+ * Overlays explicit local edits while preserving people skipped at import.
  * The vendor wire uses metres for ht; the UI/database use centimetres. */
-export async function roster(
+async function rosterEntries(
   env: ScaleEnv,
   scale: ScaleRow,
-): Promise<object[]> {
+  backfill: boolean,
+): Promise<RosterEntry[]> {
   if (scaleModel(scale.model)?.localRoster) {
     const { results } = await env.DB.prepare(
-      "SELECT u.* FROM users u JOIN scale_users su ON su.user_id=u.id WHERE su.scale_id=? AND u.active=1 ORDER BY su.rank,u.id",
+      "SELECT u.*,su.screens AS membership_screens FROM users u JOIN scale_users su ON su.user_id=u.id WHERE su.scale_id=? AND u.active=1 ORDER BY su.rank,u.id",
     )
       .bind(scale.id)
       .all<Record<string, any>>();
     if (!results.length || results.length > 8)
       throw new Error("Choose one to eight users for this scale");
-    await backfillRecognitionWeights(env.DB, results);
+    if (backfill) await backfillRecognitionWeights(env.DB, results);
     return results.map((u) => {
       const age = u.birth_date ? ageFromDOB(u.birth_date) : u.age_years;
       const composition =
@@ -310,7 +321,7 @@ export async function roster(
         u.height_cm <= 249 &&
         u.reference_weight_kg >= 29 &&
         u.reference_weight_kg <= 270;
-      return {
+      const entry = {
         id: u.id,
         sn: u.short_name.toUpperCase(),
         fn:
@@ -328,6 +339,7 @@ export async function roster(
         // Body+ has weight/composition screens, but no heart-rate sensor.
         cs: composition ? (scale.model === "WBS05" ? "2,1" : "2,1,3") : "2",
       };
+      return { entry, userId: u.id, screens: u.membership_screens };
     });
   }
   if (!scale.roster_snapshot) throw new Error("Roster baseline missing");
@@ -341,28 +353,36 @@ export async function roster(
   )
     throw new Error("Invalid roster baseline");
   const { results } = await env.DB.prepare(
-    "SELECT u.*,su.scale_id AS membership,su.rank AS membership_rank FROM users u LEFT JOIN scale_users su ON su.user_id=u.id AND su.scale_id=?",
+    "SELECT u.*,su.scale_id AS membership,su.rank AS membership_rank,su.screens AS membership_screens FROM users u LEFT JOIN scale_users su ON su.user_id=u.id AND su.scale_id=?",
   )
     .bind(scale.id)
     .all<Record<string, any>>();
   const byId = new Map(results.map((u) => [u.id, u]));
-  await backfillRecognitionWeights(env.DB, results);
-  const overlay = (entry: Record<string, any>, user: Record<string, any>) => ({
-    ...entry,
-    id: user.id,
-    sn: user.short_name,
-    fn: user.name,
-    ht: user.height_cm / 100,
-    agt: user.birth_date ? ageFromDOB(user.birth_date) : user.age_years,
-    sx: user.sex,
-    wt: user.reference_weight_kg,
-    ...(user.reference_weight_at !== null
-      ? { cr: user.reference_weight_at }
-      : {}),
+  if (backfill) await backfillRecognitionWeights(env.DB, results);
+  const overlay = (
+    entry: Record<string, any>,
+    user: Record<string, any>,
+  ): RosterEntry => ({
+    entry: {
+      ...entry,
+      id: user.id,
+      sn: user.short_name,
+      fn: user.name,
+      ht: user.height_cm / 100,
+      agt: user.birth_date ? ageFromDOB(user.birth_date) : user.age_years,
+      sx: user.sex,
+      wt: user.reference_weight_kg,
+      ...(user.reference_weight_at !== null
+        ? { cr: user.reference_weight_at }
+        : {}),
+    },
+    userId: user.id,
+    screens: user.membership_screens,
   });
-  const users = baseline.flatMap((entry) => {
+  const users = baseline.flatMap((entry): RosterEntry[] => {
     const user = byId.get(entry.id);
-    if (!user) return [entry]; // Not imported locally: keep the scale's person.
+    // Not imported locally: keep the scale's person.
+    if (!user) return [{ entry, userId: null, screens: null }];
     if (!user.active || !user.membership) return [];
     return [overlay(entry, user)];
   });
@@ -392,6 +412,39 @@ export async function roster(
   }
   if (!users.length) throw new Error("An empty roster has not been qualified");
   return users;
+}
+
+/** The roster a scale receives, with each person's screen choice applied. */
+export async function roster(
+  env: ScaleEnv,
+  scale: ScaleRow,
+): Promise<object[]> {
+  return (await rosterEntries(env, scale, true)).map(({ entry, screens }) =>
+    screens === null || screens === undefined
+      ? entry
+      : { ...entry, cs: shownScreens(entry.cs, screens) },
+  );
+}
+
+/** Per local user, the screens they can reorder on this scale. Empty when the
+ * scale has no roster to send yet. */
+export async function screenChoices(
+  env: ScaleEnv,
+  scale: ScaleRow,
+): Promise<Map<number, { base: unknown; choice: ScreenChoice }>> {
+  const choices = new Map<number, { base: unknown; choice: ScreenChoice }>();
+  let entries: RosterEntry[];
+  try {
+    entries = await rosterEntries(env, scale, false);
+  } catch {
+    return choices;
+  }
+  for (const { entry, userId, screens } of entries) {
+    const choice = userId === null ? null : screenChoice(entry.cs, screens);
+    if (userId !== null && choice)
+      choices.set(userId, { base: entry.cs, choice });
+  }
+  return choices;
 }
 
 async function authenticationFailure(

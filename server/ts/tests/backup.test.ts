@@ -26,7 +26,7 @@ async function seed(db: LocalSqlite, scaleId = 7, readingId = 11) {
     .bind(scaleId)
     .run();
   await db
-    .prepare("INSERT INTO scale_users VALUES(?,101,1)")
+    .prepare("INSERT INTO scale_users(scale_id,user_id,rank) VALUES(?,101,1)")
     .bind(scaleId)
     .run();
   await db
