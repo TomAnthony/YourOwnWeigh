@@ -845,7 +845,8 @@ async function screenChoiceUpdates(
     const scale = await one(db, "SELECT * FROM scales WHERE id=?", scaleId);
     const current =
       scale && (await screenChoices({ DB: db }, scale as any)).get(userId);
-    if (!current) continue;
+    // The form was built from a list that is gone by now.
+    if (!current) throw new Error("Invalid screen selection");
     statements.push(
       db
         .prepare(

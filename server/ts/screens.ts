@@ -59,6 +59,7 @@ export function screenChoice(
   if (!ids?.length) return null;
   const [fixed, ...rest] = ids;
   const optional = [...new Set(rest)].filter((id) => id !== fixed);
+  if (!optional.length) return null;
   const picked =
     chosen === null || chosen === undefined ? null : screenIds(chosen);
   const shown = picked
@@ -86,8 +87,9 @@ export function chosenScreens(
   base: unknown,
   submitted: number[],
 ): string | null {
-  const optional = screenChoice(base, null)?.shown ?? [];
+  const optional = screenChoice(base, null)?.shown;
   if (
+    !optional ||
     new Set(submitted).size !== submitted.length ||
     submitted.some((id) => !optional.includes(id))
   )

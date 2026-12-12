@@ -71,6 +71,9 @@ test("a screen choice reorders and hides the optional screens only", () => {
     hidden: [3, 6],
   });
   assert.equal(screenChoice("", null), null);
+  assert.equal(screenChoice("2", "3"), null);
+  assert.equal(shownScreens("2", "3,1"), "2");
+  assert.throws(() => chosenScreens("2", []), /Invalid screen selection/);
   assert.equal(screenChoice(undefined, "3"), null);
 
   assert.equal(shownScreens("11,3,12,6,1", "6,3"), "11,6,3");
@@ -117,12 +120,13 @@ test("the roster applies a person's choice and leaves everyone else alone", asyn
     });
     assert.equal(await stored(), "1,3");
 
-    // A local roster keeps its default list's first entry in place too.
+    // Models without the choice ignore a stored one and offer none.
     await db.prepare("UPDATE scales SET model='WBS13' WHERE id=1").run();
     assert.deepEqual(
       (await roster({ DB: db }, await scale())).map((u: any) => u.cs),
       ["2,1,3"],
     );
+    assert.equal((await screenChoices({ DB: db }, await scale())).size, 0);
     await db
       .prepare(
         "UPDATE scale_users SET screens='3' WHERE scale_id=1 AND user_id=17",
@@ -130,7 +134,7 @@ test("the roster applies a person's choice and leaves everyone else alone", asyn
       .run();
     assert.deepEqual(
       (await roster({ DB: db }, await scale())).map((u: any) => u.cs),
-      ["2,3"],
+      ["2,1,3"],
     );
     // A scale without a roster to send offers nothing instead of failing.
     await db

@@ -32,6 +32,10 @@ export interface ScaleModel {
   localRoster: boolean;
   /** Built-in rechargeable battery (charge) rather than replaceable cells. */
   rechargeable: boolean;
+  /** People can reorder and hide their screens. Needs a screen list that
+   * reaches the scale from the roster alone; on only for models where a
+   * changed list was confirmed on hardware. */
+  screenChoice: boolean;
 }
 
 export const SCALE_MODELS: Record<string, ScaleModel> = {
@@ -51,6 +55,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: false,
     rechargeable: false,
+    screenChoice: false,
   },
   WBS13: {
     transport: "ble",
@@ -68,6 +73,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: true,
     rechargeable: false,
+    screenChoice: false,
   },
   WBS04: {
     transport: "ble",
@@ -85,6 +91,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: false,
     rechargeable: true,
+    screenChoice: true,
   },
   WBS05: {
     transport: "ble",
@@ -102,6 +109,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: true,
     rechargeable: false,
+    screenChoice: false,
   },
   WBS03: {
     transport: "classic",
@@ -119,6 +127,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: true,
     localRoster: false,
     rechargeable: false,
+    screenChoice: false,
   },
   WBS02: {
     transport: "classic",
@@ -136,9 +145,14 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: true,
     localRoster: false,
     rechargeable: false,
+    screenChoice: false,
   },
 };
 
-export function scaleModel(model: string | null | undefined): ScaleModel | null {
-  return model != null && Object.hasOwn(SCALE_MODELS, model) ? SCALE_MODELS[model] : null;
+export function scaleModel(
+  model: string | null | undefined,
+): ScaleModel | null {
+  return model != null && Object.hasOwn(SCALE_MODELS, model)
+    ? SCALE_MODELS[model]
+    : null;
 }

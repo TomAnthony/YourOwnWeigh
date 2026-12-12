@@ -419,20 +419,22 @@ export async function roster(
   env: ScaleEnv,
   scale: ScaleRow,
 ): Promise<object[]> {
+  const choose = scaleModel(scale.model)?.screenChoice;
   return (await rosterEntries(env, scale, true)).map(({ entry, screens }) =>
-    screens === null || screens === undefined
+    !choose || screens === null || screens === undefined
       ? entry
       : { ...entry, cs: shownScreens(entry.cs, screens) },
   );
 }
 
 /** Per local user, the screens they can reorder on this scale. Empty when the
- * scale has no roster to send yet. */
+ * model does not offer the choice or the scale has no roster to send yet. */
 export async function screenChoices(
   env: ScaleEnv,
   scale: ScaleRow,
 ): Promise<Map<number, { base: unknown; choice: ScreenChoice }>> {
   const choices = new Map<number, { base: unknown; choice: ScreenChoice }>();
+  if (!scaleModel(scale.model)?.screenChoice) return choices;
   let entries: RosterEntry[];
   try {
     entries = await rosterEntries(env, scale, false);
