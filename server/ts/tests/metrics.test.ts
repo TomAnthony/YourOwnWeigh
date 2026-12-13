@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
 import { exportBackup, stageBackup, commitBackup } from "../backup.ts";
-import { METRICS, namedMetrics } from "../metrics.ts";
+import { METRICS, hasValue, namedMetrics } from "../metrics.ts";
 
 // Synthetic identities and sensor values, retaining the observed WBS13 wire shape.
 const MAC = "02:00:00:00:00:13",
@@ -911,4 +911,22 @@ test("weight-only retries retain the legacy digest; metadata cannot overwrite gr
   } finally {
     h.cleanup();
   }
+});
+
+test("vascular age 0 is no reading, other zero values stay", () => {
+  const row = {
+    weight_value: null,
+    measures_json: JSON.stringify([
+      { type: 91, value: 600, unit: -2 },
+      { type: 155, value: 0, unit: 0 },
+      { type: 170, value: 0, unit: -1 },
+    ]),
+  };
+  assert.deepEqual(namedMetrics(row), {
+    pulse_wave_velocity_mps: 6,
+    visceral_fat_index: 0,
+  });
+  assert.equal(hasValue({ type: 155, value: 0 }), false);
+  assert.equal(hasValue({ type: 155, value: 30 }), true);
+  assert.equal(hasValue({ type: 170, value: 0 }), true);
 });

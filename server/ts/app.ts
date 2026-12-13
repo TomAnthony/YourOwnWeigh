@@ -2,6 +2,7 @@
 import {
   metricValue,
   namedMetrics,
+  readingHasMetricSql,
   observedMetrics,
   storedMeasures,
 } from "./metrics.ts";
@@ -1793,7 +1794,7 @@ export async function handleApp(
         readings: await rows(
           db,
           `SELECT r.*,s.label AS scale_label FROM readings r JOIN scales s ON s.id=r.scale_id
-      WHERE r.user_id=? AND ${metric === 1 ? "r.weight_value IS NOT NULL" : "EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=?)"} ORDER BY ${readingOrder} LIMIT 5`,
+      WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder} LIMIT 5`,
           user.id,
           ...(metric === 1 ? [] : [metric]),
         ),
@@ -1827,7 +1828,7 @@ export async function handleApp(
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
       h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
-      WHERE ${metric === 1 ? "r.weight_value IS NOT NULL" : "EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=?)"}
+      WHERE ${readingHasMetricSql(metric)}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
     );
@@ -1859,7 +1860,7 @@ export async function handleApp(
       `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
       FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
-      WHERE r.user_id=? AND ${metric === 1 ? "r.weight_value IS NOT NULL" : "EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=?)"} ORDER BY ${readingOrder}`,
+      WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder}`,
       id,
       ...(metric === 1 ? [] : [metric]),
     );

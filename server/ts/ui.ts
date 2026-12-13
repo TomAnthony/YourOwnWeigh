@@ -1,6 +1,6 @@
 /** Small server-rendered views shared by the Worker and local Node entrypoint. */
 import { scaleModel } from "./models.ts";
-import { METRICS, storedMeasures, type Metric } from "./metrics.ts";
+import { METRICS, hasValue, storedMeasures, type Metric } from "./metrics.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import {
   LOCALES,
@@ -137,7 +137,9 @@ function metricLabel(
 ): string {
   const t = translator(language);
   if (type === 1) return weightLabel(row, weightUnit, language);
-  const matches = storedMeasures(row).filter((m) => m.type === type);
+  const matches = storedMeasures(row).filter(
+    (m) => m.type === type && hasValue(m),
+  );
   if (!matches.length) return "—";
   const metric = METRICS.find((v) => v.type === type)!;
   return matches
