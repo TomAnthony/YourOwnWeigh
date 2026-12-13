@@ -22,6 +22,7 @@ This repo provides several components:
   - replaces Withings as the data sync API for your scales
   - acts as the firmware management interface (with the bridge)
 - shortcuts/scripts that help you automatically sync this data (e.g. into Apple Health)
+- a webhook that tells your own services when a new reading arrives
 
 You can easily import your devices, and registered scale user roster into YOW, so you can continue right where you left off.
 

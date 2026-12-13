@@ -39,6 +39,15 @@ import {
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
 import {
+  WEBHOOK_LAST_SETTING,
+  WEBHOOK_URL_SETTING,
+  parseWebhookResult,
+  queueReadingWebhook,
+  sendTestWebhook,
+  webhookUrl,
+  type WebhookEnv,
+} from "./webhooks.ts";
+import {
   dashboardPage,
   escapeHtml,
   layout,
@@ -62,6 +71,9 @@ export interface AppEnv {
   YOW_BOOTSTRAP_TOKEN?: string;
   captureWithings?: (scale: Row) => Promise<string>;
   lookupFirmwareOffer?: (identity: Row) => Promise<Row>;
+  /** Keeps reading-webhook deliveries alive after the response (Workers). */
+  waitUntil?: WebhookEnv["waitUntil"];
+  webhookFetch?: WebhookEnv["webhookFetch"];
 }
 const SCALE_PATHS = new Set([
   "/once",
@@ -1811,6 +1823,7 @@ export async function handleApp(
       cookie,
       env.YOW_BOOTSTRAP_TOKEN,
       env.captureWithings,
+      env,
     );
   }
   if (method !== "GET")
@@ -2100,6 +2113,8 @@ export async function handleApp(
           (mode === null && !!(await setting(db, "api_password"))),
         languagePreference,
         language,
+        (await setting(db, WEBHOOK_URL_SETTING)) ?? "",
+        parseWebhookResult(await setting(db, WEBHOOK_LAST_SETTING)),
       ),
       "/settings",
     );
@@ -2117,6 +2132,7 @@ async function browserPost(
   cookie?: string,
   bootstrapToken?: string,
   captureWithings?: (scale: Row) => Promise<string>,
+  webhooks: WebhookEnv = { DB: db },
 ): Promise<Response> {
   const go = (location: string, message = "", replacement = cookie) =>
     redirect(location, message, replacement);
@@ -2250,6 +2266,32 @@ async function browserPost(
             ? "Separate Sync API password saved"
             : "Sync API now uses the admin password",
         );
+      }
+      if (purpose === "webhook_test") {
+        const result = await sendTestWebhook(webhooks);
+        if (!result) throw new Error("Save a webhook URL first");
+        return go(
+          "/settings",
+          result.ok
+            ? `Test webhook delivered (HTTP ${result.status})`
+            : `Test webhook failed: ${result.error ?? `HTTP ${result.status}`}`,
+        );
+      }
+      if (purpose === "webhook") {
+        const target = webhookUrl(formText(form, "url"));
+        if (target === null)
+          throw new Error("Webhook URL must be an http:// or https:// address");
+        await db.batch([
+          target
+            ? saveSetting(db, WEBHOOK_URL_SETTING, target)
+            : db
+                .prepare("DELETE FROM settings WHERE key=?")
+                .bind(WEBHOOK_URL_SETTING),
+          db
+            .prepare("DELETE FROM settings WHERE key=?")
+            .bind(WEBHOOK_LAST_SETTING),
+        ]);
+        return go("/settings", target ? "Webhook saved" : "Webhook removed");
       }
       if (!["admin_password", "api_password"].includes(purpose))
         return new Response("Bad Request", { status: 400 });
@@ -2852,6 +2894,7 @@ async function browserPost(
       if (result.meta.changes !== 1)
         throw new Error("Reading is missing or already assigned");
       await queueRosterEdits(db);
+      queueReadingWebhook(webhooks, "reading.assigned", "id", [id]);
       return go("/readings", "Reading assigned");
     }
     const readingNameScaleUser = /^\/readings\/(\d+)\/name-scale-user$/.exec(

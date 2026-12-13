@@ -107,6 +107,12 @@ Backup import validates device models against the shared model registry, includi
 
 The Sync API uses HTTP Basic `reader:password`, sharing the admin password by default. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Unknown users and errors return JSON. Readings API access covers all household users; the requested user is a filter, not an authorization boundary.
 
+A [reading webhook](../contracts/webhooks/v1/README.md) can notify one URL that a
+new reading arrived and for which user, set under Settings → Reading Webhook. The
+notification carries no measurement values; a receiver fetches them from the
+Readings API. Delivery runs after the upload is committed and never changes the
+reply to the scale.
+
 Use [`/api/users/USER/readings`](../contracts/readings/v1/README.md) for all metrics
 and raw groups. `/weights` and the Apple Health Shortcut remain weight-only.
 Migration `0008_measurement_groups.sql` makes stored weight optional and preserves
