@@ -274,9 +274,14 @@ function timeSettings(scale: ScaleRow): {
   return zoneTriplet(scale.time_zone);
 }
 
-function ageFromDOB(value: string): number {
+function birthTime(value: string): number {
   const born = Date.parse(`${value}T00:00:00Z`);
   if (!Number.isFinite(born)) throw new Error("Invalid birth date");
+  return born;
+}
+
+function ageFromDOB(value: string): number {
+  const born = birthTime(value);
   const today = new Date();
   const midnight = Date.UTC(
     today.getUTCFullYear(),
@@ -358,6 +363,11 @@ export async function roster(
     wt: user.reference_weight_kg,
     ...(user.reference_weight_at !== null
       ? { cr: user.reference_weight_at }
+      : {}),
+    // Birth date in Unix seconds. The WBS04 reports vascular age 0 without it,
+    // and it rebuilds every person from the roster it receives.
+    ...(user.birth_date
+      ? { bd: Math.floor(birthTime(user.birth_date) / 1000) }
       : {}),
   });
   const users = baseline.flatMap((entry) => {
