@@ -147,6 +147,12 @@ export class LocalSqlite {
         "utf8",
       ),
     );
+    this.database.exec(
+      readFileSync(
+        join(ROOT, "server/migrations/0012_wbs04_birth_date_roster.sql"),
+        "utf8",
+      ),
+    );
   }
   private upgradeOlderDatabase(): void {
     const columns = (table: string): Set<string> =>
