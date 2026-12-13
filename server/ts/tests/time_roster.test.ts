@@ -65,10 +65,18 @@ test("roster overlays use metres and preserve people skipped during import", asy
       .run();
     const born = (await roster({ DB: db }, {
       id: 1,
+      model: "WBS04",
       roster_snapshot: JSON.stringify(baseline),
     } as any)) as any[];
     assert.equal(born[0].bd, 800323200);
     assert.equal("bd" in born[1], false);
+    // Only models confirmed to use it receive the birth date.
+    const other = (await roster({ DB: db }, {
+      id: 1,
+      model: "WBS06",
+      roster_snapshot: JSON.stringify(baseline),
+    } as any)) as any[];
+    assert.equal("bd" in other[0], false);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });

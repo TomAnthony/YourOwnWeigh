@@ -39,6 +39,9 @@ type ScaleRow = {
 const NONCE_TTL = 120;
 // Seeded models that also receive local users outside their Withings roster.
 export const APPENDS_LOCAL_USERS = new Set(["WBS06", "WBS04"]);
+// Models confirmed to use the birth date (bd) sent with each person: a WBS04
+// works out vascular age from it. Other firmware parses bd too, unconfirmed.
+const SENDS_BIRTH_DATE = new Set(["WBS04"]);
 // browser_auth_limits also holds browser/Sync API counters with a ten-minute window.
 const AUTH_LIMIT_RETENTION = 600;
 const MAX_LIVE_CHALLENGES = 1024;
@@ -364,9 +367,9 @@ export async function roster(
     ...(user.reference_weight_at !== null
       ? { cr: user.reference_weight_at }
       : {}),
-    // Birth date in Unix seconds. The WBS04 reports vascular age 0 without it,
+    // Birth date in Unix seconds. A WBS04 reports vascular age 0 without it,
     // and it rebuilds every person from the roster it receives.
-    ...(user.birth_date
+    ...(user.birth_date && SENDS_BIRTH_DATE.has(scale.model)
       ? { bd: Math.floor(birthTime(user.birth_date) / 1000) }
       : {}),
   });
