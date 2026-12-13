@@ -26,7 +26,7 @@ Reverse engineering produces hypotheses. Label them as such in code comments and
 
 ## Don't drop fields the scale expects
 
-Scales rebuild their state from what the server sends. A field YOW leaves out is often treated as 0, not as "keep the old value". For example, without the birth date (`bd`) a WBS04 reports vascular age 0.
+Scales rebuild their state from what the server sends. A field YOW leaves out may end up as 0 on the scale rather than keeping its old value.
 
 When you touch the person list (`sp.users`) or the session settings (`ind`), compare against a real capture of what Withings sends to that model. Send only fields and values that Withings is known to send. Don't invent or guess values.
 
