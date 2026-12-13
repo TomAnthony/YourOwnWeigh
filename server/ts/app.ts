@@ -34,8 +34,10 @@ import {
   handleScaleRequest,
   zoneTriplet,
   roster,
+  screenChoices,
   screenIds,
 } from "./scale_api.ts";
+import { chosenScreens, type ScreenChoice } from "./screens.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -834,6 +836,40 @@ async function updateMemberships(
           )
           .bind(id, userId, id),
       );
+  return statements;
+}
+/** Statements storing the screen choices submitted with the user form, for
+ * the scales the person stays on. */
+async function screenChoiceUpdates(
+  db: D1Database,
+  userId: number,
+  form: FormData,
+  scales: number[],
+): Promise<D1PreparedStatement[]> {
+  const statements: D1PreparedStatement[] = [];
+  for (const scaleId of new Set(form.getAll("screens_scale").map(Number))) {
+    if (!scales.includes(scaleId)) continue;
+    const scale = await one(db, "SELECT * FROM scales WHERE id=?", scaleId);
+    const current =
+      scale && (await screenChoices({ DB: db }, scale as any)).get(userId);
+    // The form was built from a list that is gone by now.
+    if (!current) throw new Error("Invalid screen selection");
+    statements.push(
+      db
+        .prepare(
+          "UPDATE scale_users SET screens=? WHERE scale_id=? AND user_id=?",
+        )
+        .bind(
+          chosenScreens(
+            current.base,
+            form.getAll(`screens_${scaleId}`).map(Number),
+            current.offer,
+          ),
+          scaleId,
+          userId,
+        ),
+    );
+  }
   return statements;
 }
 function parsedUser(form: FormData): {
@@ -2004,6 +2040,16 @@ export async function handleApp(
       }
     }
     const importScaleId = Number(url.searchParams.get("import_scale"));
+    const screens = new Map<number, Map<number, ScreenChoice>>();
+    for (const scale of scales)
+      for (const [userId, { choice }] of await screenChoices(
+        { DB: db },
+        scale as any,
+      ))
+        screens.set(
+          userId,
+          (screens.get(userId) ?? new Map()).set(scale.id, choice),
+        );
     return page(
       t("nav.users"),
       usersPage(
@@ -2017,6 +2063,7 @@ export async function handleApp(
           ? importScaleId
           : undefined,
         language,
+        screens,
       ),
       "/users",
     );
@@ -2391,14 +2438,25 @@ async function browserPost(
           );
           if (available.length !== ids.length)
             throw new Error("Choose active household users");
+          // The list is rebuilt in the submitted order; people who stay on
+          // the scale keep their screen choice.
+          const kept = new Map(
+            (
+              await rows<{ user_id: number; screens: string | null }>(
+                db,
+                "SELECT user_id,screens FROM scale_users WHERE scale_id=?",
+                id,
+              )
+            ).map((item) => [item.user_id, item.screens]),
+          );
           await db.batch([
             db.prepare("DELETE FROM scale_users WHERE scale_id=?").bind(id),
             ...ids.map((user, rank) =>
               db
                 .prepare(
-                  "INSERT INTO scale_users(scale_id,user_id,rank) VALUES(?,?,?)",
+                  "INSERT INTO scale_users(scale_id,user_id,rank,screens) VALUES(?,?,?,?)",
                 )
-                .bind(id, user, rank),
+                .bind(id, user, rank, kept.get(user) ?? null),
             ),
             db
               .prepare(
@@ -2741,6 +2799,7 @@ async function browserPost(
       }
       const user = parsedUser(form);
       const memberships = await updateMemberships(db, id, user.scales);
+      const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
         db
           .prepare(
@@ -2757,6 +2816,7 @@ async function browserPost(
             id,
           ),
         ...memberships,
+        ...screens,
       ]);
       await queueRosterEdits(db);
       return go(

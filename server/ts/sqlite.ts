@@ -201,6 +201,13 @@ export class LocalSqlite {
           "utf8",
         ),
       );
+    if (!columns("scale_users").has("screens"))
+      this.database.exec(
+        readFileSync(
+          join(ROOT, "server/migrations/0013_screen_order.sql"),
+          "utf8",
+        ),
+      );
     if (!columns("readings").has("time_quality")) {
       this.database.exec(
         "ALTER TABLE readings ADD COLUMN time_quality TEXT NOT NULL DEFAULT 'trusted'",

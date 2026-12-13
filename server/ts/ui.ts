@@ -2,6 +2,7 @@
 import { scaleModel } from "./models.ts";
 import { METRICS, hasValue, storedMeasures, type Metric } from "./metrics.ts";
 import { readingCandidateIds } from "./recognition.ts";
+import { screenName, type ScreenChoice } from "./screens.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import {
   LOCALES,
@@ -370,15 +371,46 @@ function personFields(user: Row | null, t: Translate): string {
     <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
     <label>${T("users.recognitionWeight")}<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${T("users.recognitionHint")}" required></label></div>`;
 }
+/** One person's screens on one scale: reorder by dragging the handle or with
+ * the arrows, show or hide by ticking the box (app.js moves the row between
+ * the lists). Checked boxes submit in display order. Without JavaScript the
+ * rows stay put and a save sorts them. */
+function screenOrder(scale: Row, choice: ScreenChoice, t: Translate): string {
+  const T = (key: MessageKey) => e(t(key));
+  const box = (id: number, checked: boolean) =>
+    `<label><input type="checkbox" name="screens_${e(scale.id)}" value="${id}"${checked ? " checked" : ""} autocomplete="off"> ${e(screenName(id, t))}</label>`;
+  const move = (id: number, direction: "up" | "down") => {
+    const label = e(
+      t(direction === "up" ? "users.screensMoveUp" : "users.screensMoveDown", {
+        screen: screenName(id, t),
+      }),
+    );
+    return `<button type="button" class="text-button" data-move-screen="${direction}" title="${label}" aria-label="${label}">${direction === "up" ? "↑" : "↓"}</button>`;
+  };
+  const row = (id: number, checked: boolean) => {
+    const drag = e(t("users.screensDrag", { screen: screenName(id, t) }));
+    return `<li>${box(id, checked)}<span class="screen-moves">${move(id, "up")}${move(id, "down")}<span class="screen-drag" data-drag-screen title="${drag}" aria-hidden="true">≡</span></span></li>`;
+  };
+  return `<details class="advanced-settings screen-order"><summary>${e(t("users.screensOn", { scale: String(scale.label ?? "") }))}</summary>
+    <p>${T("users.screensIntro")}</p><input type="hidden" name="screens_scale" value="${e(scale.id)}">
+    <p class="screen-heading">${T("users.screensShown")}</p>
+    <ol class="screen-list"><li class="screen-fixed"><label><input type="checkbox" checked disabled> ${T("screen.weight")}</label><span class="hint">${T("users.screensAlwaysFirst")}</span></li>${choice.shown.map((id) => row(id, true)).join("")}</ol>
+    <div class="screen-more"${choice.hidden.length ? "" : " hidden"}><p class="screen-heading">${T("users.screensHidden")}</p><ul class="screen-list">${choice.hidden.map((id) => row(id, false)).join("")}</ul></div>
+    <p class="notice">${T("users.screensHint")}</p></details>`;
+}
 function userFields(
   user: Row | null,
   scales: Row[],
   members: Set<number>,
   t: Translate,
+  screens?: Map<number, ScreenChoice>,
 ): string {
   const T = (key: MessageKey) => e(t(key));
   return `${personFields(user, t)}
-    <fieldset><legend>${T("nav.scales")}</legend>${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</fieldset>`;
+    <fieldset><legend>${T("nav.scales")}</legend>${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</fieldset>${scales
+      .filter((s) => members.has(s.id) && screens?.has(s.id))
+      .map((s) => screenOrder(s, screens!.get(s.id)!, t))
+      .join("")}`;
 }
 export function usersPage(
   users: Row[],
@@ -403,6 +435,8 @@ export function usersPage(
   fetchMode?: "verified-tls" | "plaintext-http",
   importScaleId?: number,
   language: Language = "en",
+  /** Per user and scale, the screens that person can reorder there. */
+  screens: Map<number, Map<number, ScreenChoice>> = new Map(),
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
@@ -442,7 +476,7 @@ export function usersPage(
         (
           u,
         ) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2>
-      <form action="/users/${e(u.id)}" method="post">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), t)}<div class="dialog-actions"><button>${T("users.save")}</button></div></form>
+      <form action="/users/${e(u.id)}" method="post">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), t, screens.get(u.id))}<div class="dialog-actions"><button>${T("users.save")}</button></div></form>
       <div class="dialog-actions"><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="retire"><button class="secondary">${T("users.retire")}</button></form>
       <form action="/users/${e(u.id)}/delete" method="post" data-confirm="${T("users.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("users.delete")}</button></form></div></dialog>`,
       )

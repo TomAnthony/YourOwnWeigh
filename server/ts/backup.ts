@@ -8,6 +8,7 @@ import { firmwareVersion } from "./firmware_observation.ts";
 import { isLanguagePreference } from "./i18n.ts";
 import { validateStoredMetrics } from "./metrics.ts";
 import { SCALE_MODELS } from "./models.ts";
+import { screenIds } from "./screens.ts";
 type Row = Record<string, string | number | null>;
 const columns: Record<string, string[]> = {
   settings: "key value".split(" "),
@@ -19,7 +20,7 @@ const columns: Record<string, string[]> = {
     "id label model mac secret goff dst ngoff time_zone withings_capture ble_name ble_probe_identifier ble_hardware_version ble_bootloader_version ble_firmware_version ble_rescue_version ble_wifi_ssid ble_owner_host ble_owner_transport ble_captured_at firmware_version firmware_confirmed_at firmware_source feature_mask reported_feature_mask reported_feature_at reported_mfgid debug_mask beta_ws temp_code weight_code settings_ready roster_enabled roster_last_sent_at roster_snapshot screen_response summary_response weather_response last_session_at battery_level".split(
       " ",
     ),
-  scale_users: "scale_id user_id rank".split(" "),
+  scale_users: "scale_id user_id rank screens".split(" "),
   readings:
     "id scale_id user_id attribution candidate_ids attribstatus meastime time_quality weight_value weight_unit measures_json group_json payload_hash first_received_at last_received_at attempts".split(
       " ",
@@ -140,6 +141,13 @@ function parse(raw: string): Backup {
         !("battery_level" in row)
       )
         row.battery_level = null;
+      if (
+        section === "scale_users" &&
+        row &&
+        typeof row === "object" &&
+        !("screens" in row)
+      )
+        row.screens = null;
       // Backups from before firmware tracking remain importable. Use the export's
       // original observation time, never the time the backup is restored.
       if (
@@ -201,6 +209,12 @@ function parse(raw: string): Backup {
         !integer(row.battery_level, 0, 100)
       )
         throw new Error("Invalid scale battery level");
+      if (
+        section === "scale_users" &&
+        row.screens !== null &&
+        screenIds(row.screens) === null
+      )
+        throw new Error("Invalid screen selection");
       if ("id" in row && !integer(row.id, 1))
         throw new Error(`Invalid ${section} ID`);
       if (
