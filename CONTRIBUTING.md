@@ -7,6 +7,8 @@ There are two primary areas to help expand support:
 
 However, bug fixes, functionality refinements, and other ideas are all welcome!
 
+For anything beyond small fixes, please open an issue first, so we can agree on the direction before you build it. YOW is maintained in spare time, so reviews can take a few days.
+
 ## Known Firmware Versions
 
 These models are mapped:
