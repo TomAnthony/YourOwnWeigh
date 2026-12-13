@@ -246,6 +246,22 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       env,
     );
     assert.equal(namedWeights.status, 200);
+    const listed = await handleApp(
+      new Request("https://local.test/api/users", { headers: healthAuth }),
+      env,
+    );
+    assert.equal(listed.status, 200);
+    assert.deepEqual(
+      ((await listed.json()) as { users: { id: number }[] }).users.map(
+        (u) => u.id,
+      ),
+      [1],
+    );
+    assert.equal(
+      (await handleApp(new Request("https://local.test/api/users"), env))
+        .status,
+      401,
+    );
     const namedData = (await namedWeights.json()) as {
       user: { id: number };
       readings: {
