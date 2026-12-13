@@ -338,6 +338,120 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     await transport.session.install(bytes(1200), lambda *args: None)
                 self.assertEqual(transport.sent, packets)
 
+    async def test_wbs05s_requires_matching_service_identity_and_reviewed_version(self):
+        # Each change alone must leave OTA and server writes off: a wrong name,
+        # bootloader or hardware; the other Body+ revision's service (WBS05's
+        # boot 6 identity on …-000d-…, or this boot 8 identity on WBS05's
+        # …-0005-…); or a firmware outside the reviewed set.
+        for changes in (
+            {"name": "Body"}, {"boot": 6}, {"boot": 4}, {"hardware": 1},
+            {"profile": "WBS05"}, {"profile": "WBS04"},
+            {"boot": 6, "profile": "WBS05S"},
+            {"firmware": 170}, {"firmware": 172}, {"firmware": 1651},
+        ):
+            with self.subTest(changes=changes):
+                options = dict(name="Body+", boot=8, firmware=171)
+                options.update({k: v for k, v in changes.items() if k != "profile"})
+                transport = MockTransport("WBS06")  # scanner's BLE candidate
+                transport.identity_only = True
+                transport.wpp_profile = changes.get("profile", "WBS05S")
+                frame = probe("WBS06", **options)
+                with patch(__name__ + ".probe", return_value=frame):
+                    identity = await transport.session.probe()
+                caps = identity["capabilities"]
+                self.assertFalse(caps["ota"])
+                self.assertFalse(caps["serverWrite"])
+                packets = list(transport.sent)
+                with self.assertRaises(ProtocolError):
+                    await transport.session.install(bytes(1200), lambda *args: None)
+                with self.assertRaises(ProtocolError):
+                    await transport.session.set_server("scale.example.net", "https")
+                self.assertEqual(transport.sent, packets)
+
+    async def test_wbs05s_stock_is_recognised_and_flashable(self):
+        # The later Body+ (bootloader 8, firmware 171) on its own …-000d-…
+        # UUID pair has a reviewed patch set, so stock 171 is a known OTA source.
+        # Stock has no owner command (WPP 0x170), so server config stays off while
+        # OTA, Wi-Fi and setup work, mirroring WBS04 stock.
+        transport = MockTransport("WBS06")  # scanner's BLE candidate
+        transport.identity_only = True
+        transport.wpp_profile = "WBS05S"
+        frame = probe("WBS06", name="Body+", boot=8, firmware=171)
+        with patch(__name__ + ".probe", return_value=frame):
+            identity = await transport.session.probe()
+        self.assertEqual(identity["model"], "WBS05S")
+        self.assertEqual(identity["firmwareVersion"], 171)
+        self.assertEqual(identity["bootloaderVersion"], 8)
+        self.assertTrue(identity["supported"])
+        caps = identity["capabilities"]
+        self.assertTrue(caps["ota"])  # stock 171 may be flashed
+        self.assertTrue(caps["wifiWrite"])
+        self.assertTrue(caps["completeSetup"])
+        self.assertFalse(caps["serverRead"])
+        self.assertFalse(caps["serverWrite"])  # needs the YOW v100 owner command
+        self.assertEqual(caps["serverTransports"], [])
+        self.assertNotIn("serverTransportDefault", caps)
+        # A supported identity negotiates MTU (0x155) after the 0x101 probe.
+        self.assertEqual(len(transport.sent), 2)
+        # Server config stays blocked even though the scale is flashable.
+        with self.assertRaises(ProtocolError):
+            await transport.session.set_server("scale.example.net", "https")
+
+    async def test_wbs05s_yow_firmware_enables_server_config(self):
+        transport = MockTransport("WBS06")
+        transport.identity_only = True
+        transport.wpp_profile = "WBS05S"
+        frame = probe("WBS06", name="Body+", boot=8, firmware=100)
+        with patch(__name__ + ".probe", return_value=frame):
+            identity = await transport.session.probe()
+        self.assertEqual(identity["model"], "WBS05S")
+        caps = identity["capabilities"]
+        for key in ("ota", "serverRead", "serverWrite", "wifiWrite", "completeSetup"):
+            self.assertTrue(caps[key], key)
+        self.assertEqual(caps["serverTransports"], ["http", "https"])
+        self.assertNotIn("serverTransportDefault", caps)
+        self.assertEqual(caps["hostnameMaxBytes"], 48)
+
+    async def test_wbs05s_ota_install_streams_reviewed_frames(self):
+        # WBS05S has no OTA transport of its own: it rides the shared WPP OTA
+        # flow (START 0x401 with a destination byte + length, 0x402 window acks,
+        # 0x403 complete) that WBS06/WBS05 use. This locks that install() for a
+        # WBS05S scale emits exactly that sequence. It uses a mock transport and
+        # says nothing about how a particular scale answers.
+        transport = MockTransport("WBS06")
+        transport.identity_only = True
+        transport.wpp_profile = "WBS05S"
+        frame = probe("WBS06", name="Body+", boot=8, firmware=171)
+        with patch(__name__ + ".probe", return_value=frame):
+            identity = await transport.session.probe()
+        self.assertTrue(identity["capabilities"]["ota"])
+        before = len(transport.sent)  # 0x101 probe + 0x155 MTU exchange
+        self.assertEqual(before, 2)
+
+        image = bytes(range(256)) * 7 + b"\xa5" * 40  # 1832 B, not chunk-aligned
+        progress = []
+        result = await transport.session.install(image, lambda *p: progress.append(p))
+
+        self.assertTrue(result["transferred"])
+        self.assertFalse(result["runningFirmwareConfirmed"])
+        self.assertTrue(transport.session.ota_started)
+        self.assertEqual(progress[0], ("starting", 0, len(image)))
+        self.assertEqual(progress[-1], ("transfer_complete", len(image), len(image)))
+        # START carries destination byte 0x00 (updater selects the slot) and a
+        # big-endian length — never a raw slot address.
+        self.assertEqual(
+            transport.sent[before],
+            encode(0x401, tlv(0x401, b"\x00" + struct.pack(">I", len(image)))),
+        )
+        # Payload honours the negotiated packet size (mock offers 64) and
+        # reassembles to the exact image, with a short final chunk.
+        chunks = transport.sent[before + 1:]
+        self.assertTrue(all(1 <= len(c) <= 64 for c in chunks))
+        self.assertEqual(max(len(c) for c in chunks), 64)
+        self.assertEqual(len(chunks[-1]), len(image) % 64)
+        self.assertEqual(b"".join(chunks), image)
+        self.assertEqual(transport.total, len(image))
+
     async def test_wbs13_stock_identity_enables_only_update(self):
         transport = MockTransport("WBS06")
         transport.identity_only = True

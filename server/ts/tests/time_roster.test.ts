@@ -58,6 +58,25 @@ test("roster overlays use metres and preserve people skipped during import", asy
     assert.equal(learned[0].wt, 76);
     assert.equal(learned[0].cr, 1793000000);
     assert.deepEqual(learned[1], baseline[1]);
+    assert.equal("bd" in learned[0], false); // No birth date, nothing to send.
+    // The scale works out vascular age from the birth date (Unix seconds).
+    await db
+      .prepare("UPDATE users SET birth_date='1995-05-13' WHERE id=101")
+      .run();
+    const born = (await roster({ DB: db }, {
+      id: 1,
+      model: "WBS04",
+      roster_snapshot: JSON.stringify(baseline),
+    } as any)) as any[];
+    assert.equal(born[0].bd, 800323200);
+    assert.equal("bd" in born[1], false);
+    // Only models confirmed to use it receive the birth date.
+    const other = (await roster({ DB: db }, {
+      id: 1,
+      model: "WBS06",
+      roster_snapshot: JSON.stringify(baseline),
+    } as any)) as any[];
+    assert.equal("bd" in other[0], false);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });

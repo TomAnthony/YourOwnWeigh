@@ -8,6 +8,7 @@ Sources are grouped by scale model and **stock firmware version**. End users gen
 | WS-30 / WBS03 | 921 / 15 | 102 | [WS-30](ws30/v921/README.md) |
 | WS-50 / WBS02 | 1721 / 12 | 1023 | [WS-50](ws50/v1721/README.md) |
 | Body Smart WBS13 | 1311 / 2 | 103 | [WBS13](wbs13/v1311/BUILD.md) |
+| Body+ WBS05S | 171 / 8 | 100 | [WBS05S](wbs05s/v171/README.md) |
 
 Other models and stock versions are unsupported. Vendor firmware and complete patched images are not distributed. The small startup-face `.bin` resources are original artwork.
 
@@ -30,7 +31,7 @@ Keep model, source hash, section layout and bootloader checks explicit. After ch
 
 ## Device Constraints
 
-[Hostname limits](Hostname-DNS-limits.md) apply even when Bluetooth can save a longer value. WBS06 and WBS13 support HTTP and HTTPS; WS-30 supports HTTP only. WBS06 and WBS13's patched TLS encrypts traffic but does not authenticate the server certificate or CertificateVerify signature.
+[Hostname limits](Hostname-DNS-limits.md) apply even when Bluetooth can save a longer value. WBS06, WBS13 and WBS05S support HTTP and HTTPS; WS-30 supports HTTP only. WBS06, WBS13 and WBS05S's patched TLS encrypts traffic but does not authenticate the server certificate or CertificateVerify signature.
 
 Keep firmware backups and a recovery route before OTA. The application runs from internal flash, while radio resources can still be read from an external bank. OTA destination selection and boot selection are separate decisions. With valid gold-marked WBS06 slots, the observed updater chooses the lower-version slot; flags and validity affect other cases. Bluetooth neither exposes nor controls that choice. Use [model-specific UART tools](../tools/README.md) when exact bank contents matter.
 

@@ -107,3 +107,14 @@ connects to this server through the proxy; only the server runs in Docker.
 ## Update
 
 `docker compose pull && docker compose up -d`.
+
+The CI publishes these image tags:
+
+| Tag | Contents |
+| --- | --- |
+| `latest` | the latest release |
+| `1.2.3` | exactly this release, to pin a version |
+| `1.2` | the latest patch release of 1.2 |
+| `edge` | the latest server or Docker change on `main`, for testing; may change any time |
+
+Release images are only published after the release passed CI. The compose uses `latest`; to test upcoming changes, switch it to `edge`. A manual run of the workflow on another branch publishes that branch under its name (for example `my-branch`).

@@ -1,6 +1,6 @@
 /** Shared scale ingestion, with model-specific authentication/responses. */
 import { ws30MD5 } from "./ws30_md5.ts";
-import { scaleModel } from "./models.ts";
+import { isBodyPlus, scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
 import {
   screenChoice,
@@ -45,6 +45,9 @@ type ScaleRow = {
 const NONCE_TTL = 120;
 // Seeded models that also receive local users outside their Withings roster.
 export const APPENDS_LOCAL_USERS = new Set(["WBS06", "WBS04"]);
+// Models confirmed to use the birth date (bd) sent with each person: a WBS04
+// works out vascular age from it. Other firmware parses bd too, unconfirmed.
+const SENDS_BIRTH_DATE = new Set(["WBS04"]);
 // browser_auth_limits also holds browser/Sync API counters with a ten-minute window.
 const AUTH_LIMIT_RETENTION = 600;
 const MAX_LIVE_CHALLENGES = 1024;
@@ -274,9 +277,14 @@ function timeSettings(scale: ScaleRow): {
   return zoneTriplet(scale.time_zone);
 }
 
-function ageFromDOB(value: string): number {
+function birthTime(value: string): number {
   const born = Date.parse(`${value}T00:00:00Z`);
   if (!Number.isFinite(born)) throw new Error("Invalid birth date");
+  return born;
+}
+
+function ageFromDOB(value: string): number {
+  const born = birthTime(value);
   const today = new Date();
   const midnight = Date.UTC(
     today.getUTCFullYear(),
@@ -337,7 +345,7 @@ async function rosterEntries(
         cr: u.reference_weight_at ?? u.created_at,
         att: 0,
         // Body+ has weight/composition screens, but no heart-rate sensor.
-        cs: composition ? (scale.model === "WBS05" ? "2,1" : "2,1,3") : "2",
+        cs: composition ? (isBodyPlus(scale.model) ? "2,1" : "2,1,3") : "2",
       };
       return { entry, userId: u.id, screens: u.membership_screens };
     });
@@ -374,6 +382,11 @@ async function rosterEntries(
       wt: user.reference_weight_kg,
       ...(user.reference_weight_at !== null
         ? { cr: user.reference_weight_at }
+        : {}),
+      // Birth date in Unix seconds. A WBS04 reports vascular age 0 without it,
+      // and it rebuilds every person from the roster it receives.
+      ...(user.birth_date && SENDS_BIRTH_DATE.has(scale.model)
+        ? { bd: Math.floor(birthTime(user.birth_date) / 1000) }
         : {}),
     },
     userId: user.id,
@@ -760,7 +773,7 @@ async function fixture(
     // preserves imported screen selections; local rosters supply their own.
     if (endpoint === "weather") {
       await audit(env.DB, scale.id, endpoint, "suppressed").run();
-      return json({ status: 0, body: scale.model === "WBS05" ? { series: [] } : {} });
+      return json({ status: 0, body: isBodyPlus(scale.model) ? { series: [] } : {} });
     }
     let body: object = endpoint === "summary" ? [] : {};
     if (endpoint === "screen") {

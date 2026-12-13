@@ -56,7 +56,8 @@ test("all supported models import through the API and device file; local rosters
         const record = {
           format: profile.exportFormat, model,
           name: { WBS06: "Body", WBS03: "WS-30", WBS02: "Withings WS50",
-            WBS04: "Body Cardio", WBS05: "Body+", WBS13: "Body Smart" }[model],
+            WBS04: "Body Cardio", WBS05: "Body+", WBS05S: "Body+",
+            WBS13: "Body Smart" }[model],
           mac: `020000${(nextMac++).toString(16).padStart(6, "0")}`,
           session_secret: "0123456789abcdef", hardware_version: 0xffffff,
           bootloader_version: profile.bootloader, firmware_version: version,
