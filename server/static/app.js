@@ -46,6 +46,54 @@ document.addEventListener("click", (event) => {
   }
 });
 
+// Ticking a screen moves it to the end of the shown list, clearing it moves it
+// to the extra screens, so the order can be set before saving.
+document.addEventListener("change", (event) => {
+  const box = event.target;
+  const order = box.closest(".screen-order");
+  if (!order || box.type !== "checkbox" || box.disabled) return;
+  const shown = order.querySelector("ol.screen-list");
+  const more = order.querySelector(".screen-more");
+  const extra = more?.querySelector("ul.screen-list");
+  if (!shown || !extra) return;
+  (box.checked ? shown : extra).append(box.closest("li"));
+  more.hidden = !extra.children.length;
+});
+
+// Drag a shown screen by its handle; works with mouse, pen and touch.
+document.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest("[data-drag-screen]");
+  const row = handle?.closest("li");
+  const list = row?.closest("ol.screen-list");
+  if (!list) return;
+  event.preventDefault();
+  // Listen on the document: moving the row in the DOM drops pointer capture.
+  row.classList.add("screen-dragging");
+  const moveTo = (y) => {
+    for (const other of list.children) {
+      if (other === row || other.classList.contains("screen-fixed")) continue;
+      const box = other.getBoundingClientRect();
+      if (y < box.top || y > box.bottom) continue;
+      if (y < box.top + box.height / 2) other.before(row);
+      else other.after(row);
+      return;
+    }
+  };
+  const drag = (move) => {
+    if (move.pointerId === event.pointerId) moveTo(move.clientY);
+  };
+  const drop = (end) => {
+    if (end.pointerId !== event.pointerId) return;
+    row.classList.remove("screen-dragging");
+    document.removeEventListener("pointermove", drag);
+    document.removeEventListener("pointerup", drop);
+    document.removeEventListener("pointercancel", drop);
+  };
+  document.addEventListener("pointermove", drag);
+  document.addEventListener("pointerup", drop);
+  document.addEventListener("pointercancel", drop);
+});
+
 document.addEventListener("submit", (event) => {
   const message = event.target.dataset.confirm;
   if (message && !window.confirm(message)) event.preventDefault();

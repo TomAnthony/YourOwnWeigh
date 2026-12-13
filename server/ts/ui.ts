@@ -323,8 +323,10 @@ export function userReadingsPage(
         : `<p class="empty">${T("userReadings.none")}</p>`
     }</section>`;
 }
-/** One person's screens on one scale: reorder with the arrows (app.js moves
- * the row), hide by clearing the box. Checked boxes submit in display order. */
+/** One person's screens on one scale: reorder by dragging the handle or with
+ * the arrows, show or hide by ticking the box (app.js moves the row between
+ * the lists). Checked boxes submit in display order. Without JavaScript the
+ * rows stay put and a save sorts them. */
 function screenOrder(scale: Row, choice: ScreenChoice, t: Translate): string {
   const T = (key: MessageKey) => e(t(key));
   const box = (id: number, checked: boolean) =>
@@ -337,11 +339,15 @@ function screenOrder(scale: Row, choice: ScreenChoice, t: Translate): string {
     );
     return `<button type="button" class="text-button" data-move-screen="${direction}" title="${label}" aria-label="${label}">${direction === "up" ? "↑" : "↓"}</button>`;
   };
+  const row = (id: number, checked: boolean) => {
+    const drag = e(t("users.screensDrag", { screen: screenName(id, t) }));
+    return `<li>${box(id, checked)}<span class="screen-moves">${move(id, "up")}${move(id, "down")}<span class="screen-drag" data-drag-screen title="${drag}" aria-hidden="true">≡</span></span></li>`;
+  };
   return `<details class="advanced-settings screen-order"><summary>${e(t("users.screensOn", { scale: String(scale.label ?? "") }))}</summary>
     <p>${T("users.screensIntro")}</p><input type="hidden" name="screens_scale" value="${e(scale.id)}">
     <p class="screen-heading">${T("users.screensShown")}</p>
-    <ol class="screen-list"><li class="screen-fixed"><label><input type="checkbox" checked disabled> ${T("screen.weight")}</label><span class="hint">${T("users.screensAlwaysFirst")}</span></li>${choice.shown.map((id) => `<li>${box(id, true)}<span class="screen-moves">${move(id, "up")}${move(id, "down")}</span></li>`).join("")}</ol>
-    ${choice.hidden.length ? `<p class="screen-heading">${T("users.screensHidden")}</p><ul class="screen-list">${choice.hidden.map((id) => `<li>${box(id, false)}</li>`).join("")}</ul>` : ""}
+    <ol class="screen-list"><li class="screen-fixed"><label><input type="checkbox" checked disabled> ${T("screen.weight")}</label><span class="hint">${T("users.screensAlwaysFirst")}</span></li>${choice.shown.map((id) => row(id, true)).join("")}</ol>
+    <div class="screen-more"${choice.hidden.length ? "" : " hidden"}><p class="screen-heading">${T("users.screensHidden")}</p><ul class="screen-list">${choice.hidden.map((id) => row(id, false)).join("")}</ul></div>
     <p class="notice">${T("users.screensHint")}</p></details>`;
 }
 function userFields(

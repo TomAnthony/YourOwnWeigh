@@ -149,6 +149,7 @@ const en = {
   "users.screensAlwaysFirst": "Always First",
   "users.screensMoveUp": "Move {screen} Up",
   "users.screensMoveDown": "Move {screen} Down",
+  "users.screensDrag": "Drag {screen}",
   "users.screensHint":
     "Turning a screen off can also turn off its measurement, for example heart rate. The scale picks up changes at its next weigh-in and shows them from the one after.",
   "users.edit": "Edit {name}",
@@ -870,6 +871,7 @@ const de: Record<MessageKey, string> = {
   "users.screensAlwaysFirst": "Immer zuerst",
   "users.screensMoveUp": "{screen} nach oben",
   "users.screensMoveDown": "{screen} nach unten",
+  "users.screensDrag": "{screen} ziehen",
   "users.screensHint":
     "Ein abgewählter Bildschirm kann auch seine Messung abschalten, zum Beispiel die Herzfrequenz. Die Waage holt Änderungen beim nächsten Wiegen ab und zeigt sie ab dem übernächsten.",
   "users.edit": "{name} bearbeiten",

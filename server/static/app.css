@@ -770,6 +770,21 @@ label input[type="checkbox"] {
   opacity: 0.3;
   pointer-events: none;
 }
+.screen-more .screen-moves {
+  display: none;
+}
+.screen-drag {
+  padding: 0.25rem 0.5rem;
+  font-size: 1.2rem;
+  color: #6b7f7f;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.screen-list li.screen-dragging {
+  opacity: 0.6;
+  border-style: dashed;
+}
 .field-list {
   display: grid;
   gap: 0.85rem;
