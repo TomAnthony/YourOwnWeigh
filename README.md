@@ -11,8 +11,6 @@ If you want to know more about why, see this [blog post](https://www.tomanthony.
 
 _This was released in October 2026, and whilst it has been used across various models of scales by various users, I cannot make any guarantees._
 
-**If you are interested in helping as a maintainer, please email me at yow@&lt;domain-of-blog-post&gt;.** 
-
 ## YOW Components
 
 This repo provides several components:
@@ -38,8 +36,8 @@ The below models are currently supported. Pull Requests to add more models are v
 | Body Smart | **WBS13** | v1311 | v103 | | |
 | Body | **WBS06** | v1181 | v127 | | |
 | Body+ | **WBS05** | v1651 | v100 | | |
-| Body+ | **WBS05S** | v171 | v100 | | |
-| Body Cardio | **WBS04** | v2231 | v100 | [KindOfNerdy](https://github.com/KindOfNerdy) | |
+| Body+ | **WBS05S** | v171 | v100 | [Ensmer](https://github.com/Ensmer) | |
+| Body Cardio | **WBS04** | v2231 | v101 | [KindOfNerdy](https://github.com/KindOfNerdy) | |
 | Wireless Scale | **WBS03**<br>**(WS‑30)** | v921 | v102 | | HTTP only scale sync. |
 | Smart Body Analyzer | **WBS02**<br>**(WS‑50)** | v1721 | v1023 | [ionothanus](https://github.com/ionothanus) & [pufnstuf](https://github.com/pufnstuf) | HTTP only scale sync. |
 
@@ -49,7 +47,7 @@ You can check your model under the batteries. Not all models with the same name 
 
 The web app and Python bridge are supported on macOS, Windows, and Linux.
 
-On Windows the Python bridge currently only suports Bluetooth LE scales, as the Classic transport (for WS-30/WS-50) has no Windows port yet.
+On Windows the Python bridge currently only supports Bluetooth LE scales, as the Classic transport (for WS-30/WS-50) has no Windows port yet.
 
 Thanks to [mbragagnolo](https://github.com/mbragagnolo/) for the Windows port!
 
@@ -129,7 +127,7 @@ The models I looked at all have two firmware slots, and updates are always writt
 
 An incomplete firmware write (an interrupted one for example) invalidates a slot, and future updates will prefer an invalid slot, so you can try again.
 
-There is a possibility that a bad firmware write makes your Bluetooth become unavailable in an unlucky, which would require rescuing your scales with a UART connection ($10 for a cable on Amazon) - there are various UART tools included in this repo for those who know what they are doing.
+There is a possibility that a bad firmware write makes your Bluetooth become unavailable in an unlucky case, which would require rescuing your scales with a UART connection ($10 for a cable on Amazon) - there are various UART tools included in this repo for those who know what they are doing.
 
 **Q)** Are you distributing Withings' firmware?
 
@@ -151,11 +149,11 @@ See this [blog post](https://www.tomanthony.co.uk/blog/withings-yow-free-wifi-sy
 
 There are 3 areas that can help (all are achievable without special equipment):
 
- 1. Adding Windows support to the Python bridge - most of the code should be transferrable but I don't have the hardware to check things.
+ 1. Adding Bluetooth Classic support (WS-30/WS-50) to the Windows bridge - BLE scales already work on Windows.
  2. Adding support for more models of scales. You must own the model of scales you are adding, and be willing to test against them. You need to be comfortable with modding firmware, or trust AI to do it for you, and be willing to then install that on your own device.
  3. If you can't contribute firmware, but do own a model of scales (check under the batteries for the model number) not on the [firmware list](CONTRIBUTING.md), then running a Python script can identify the firmware used for that model, which is also useful.
 
-See[CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Q)** Why have you not covered XYZ?
 
@@ -171,8 +169,9 @@ I'm time poor, doing this for fun in my spare time, and wanted to actually relea
 
 There are a few other community projects that relate to this
 
-- [withings-local](https://github.com/pierosavi/withings-local) - supports syncing Withings scales to Homekit over Bluetooth. Doesn't require updating the firmware.
+- [withings-local](https://github.com/pierosavi/withings-local) - supports syncing Withings scales to Home Assistant over Bluetooth. Doesn't require updating the firmware.
 - [esphome-withings-wpp](https://github.com/NavistAuLabs/esphome-withings-wpp) - allows syncing Withings scales via an ESPHome sensor. Doesn't require updating the firmware.
+- [withings-ble-protocol-study](https://github.com/rworne/withings-ble-protocol-study) - documents the Bluetooth protocols of many Withings devices, including the screen IDs the scales use.
 - [openScale](https://github.com/oliexdev/openScale) - Open-source weight and body metrics tracker, with support for Bluetooth scales, but no Withings support currently.
 
 ## Legal

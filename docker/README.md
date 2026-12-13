@@ -113,8 +113,8 @@ The CI publishes these image tags:
 | Tag | Contents |
 | --- | --- |
 | `latest` | the latest release |
-| `1.2.3` | exactly this release, to pin a version |
-| `1.2` | the latest patch release of 1.2 |
+| `0.5.0` | exactly this release, to pin a version |
+| `0.5` | the latest patch release of 0.5 |
 | `edge` | the latest server or Docker change on `main`, for testing; may change any time |
 
 Release images are only published after the release passed CI. The compose uses `latest`; to test upcoming changes, switch it to `edge`. A manual run of the workflow on another branch publishes that branch under its name (for example `my-branch`).
