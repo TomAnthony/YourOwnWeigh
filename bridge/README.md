@@ -4,7 +4,7 @@ The web app supplies the interface; this local component handles Bluetooth, firm
 
 ## Install And Run
 
-Use Python 3.11+ on macOS or Linux. On macOS, Bleak uses CoreBluetooth for WBS06 and WBS13; PyObjC uses IOBluetooth for WS-30. Bleak's minimum is macOS 10.15, subject to the installed Python and PyObjC wheels. On Monterey, use 12.3 or later because 12.0–12.2 has a discovery issue. Older systems are not tested here. See [Bleak platform support](https://bleak.readthedocs.io/en/latest/) and [macOS scanner notes](https://bleak.readthedocs.io/en/stable/backends/macos.html).
+Use Python 3.11+ on macOS, Linux or Windows (see [Windows Setup](#windows-setup)). On macOS, Bleak uses CoreBluetooth for WBS06 and WBS13; PyObjC uses IOBluetooth for WS-30. Bleak's minimum is macOS 10.15, subject to the installed Python and PyObjC wheels. On Monterey, use 12.3 or later because 12.0–12.2 has a discovery issue. Older systems are not tested here. See [Bleak platform support](https://bleak.readthedocs.io/en/latest/) and [macOS scanner notes](https://bleak.readthedocs.io/en/stable/backends/macos.html).
 
 ```sh
 python3.11 -m venv .venv
@@ -26,6 +26,26 @@ An isolated Python installed using [uv](https://docs.astral.sh/uv/guides/install
 
 Linux discovery, connection, reconnect, identity probing and server/SSID readback have passed on both WBS06 v126 and WS-30 v102, using BlueZ 5.64, kernel 5.15, an Intel USB adapter and Python 3.12. Firmware generation also reproduced both pinned releases on Linux. Subsequent maintainer hardware tests confirmed successful Linux OTA updates and configuration reads and writes on both WBS06 and WS-30. Complete Setup and post-update Wi-Fi sync still need separate confirmation; see the [hardware checklist](../docs/hardware-acceptance.md) for coverage. Offline tests cover discovery races, cancellation, real D-Bus file-descriptor transfer, stream I/O, and disconnect cleanup.
 
+### Windows Setup
+
+Use Python 3.11+ on Windows 10/11 with a working Bluetooth adapter. Bleak uses the WinRT backend, so no extra Bluetooth packages are needed. Only Bluetooth LE scales are supported; WS-30 and WS-50 need the Classic RFCOMM transport, which has no Windows port.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\pip install .\bridge
+.\.venv\Scripts\yow-bridge --log-file local\captures\bridge.log
+```
+
+Paste the invitation into the terminal as on macOS. Windows-specific behaviour:
+
+- Discovery is limited to the WPP services. On WBS13, a full GATT enumeration fails inside WinRT (`E_UNEXPECTED`, or `ERROR_BAD_COMMAND` once bonded) on one of the scale's other services.
+- The WPP characteristic needs encryption. The bridge pairs ("Just Works") the first time notifications are refused. After a factory reset the scale advertises a new address and the old bond is stale; remove it in **Settings → Bluetooth & devices** if pairing fails.
+- WinRT reports the default ATT MTU for about 1.5 s after connecting; the bridge waits for the negotiated value (185 was observed) so OTA uses full-size writes.
+- If the WPP service is missing from Windows' GATT cache (for example after an OTA), the bridge rediscovers once without the cache. A scale that has left setup mode answers that with `ERROR_BAD_COMMAND`, reported as "The scale did not answer".
+- Ctrl-C is handled through the event loop, and is still refused while an OTA transfer is in progress.
+
+Windows 11 with Python 3.11 and Bleak 2.1 has passed the full WBS13 workflow on hardware: discovery, probe, OTA from stock v1311 to YOW v103 (about six minutes), import, owner server and Wi-Fi configuration, Complete Setup, and HTTPS sync of recognised weight, body composition and heart rate.
+
 Keep the computer's clock synchronised: connection invitations expire, and the bridge timestamps firmware observations. On systemd-based distributions, `timedatectl status` reports clock synchronisation.
 
 Invitations last ten minutes; an established pairing lasts seven days or until revoked. Use `--resume` to reconnect. Pairing state, firmware cache and the operation journal live under `~/.local/share/yow`; `--state-dir PATH` overrides this. Remote server URLs require verified HTTPS; loopback HTTP is allowed.
@@ -38,6 +58,19 @@ Classic results distinguish **Paired · Not Seen This Scan**, **Seen This Scan**
 
 The WS-30 probe allows its serial reset to settle and retries the read-only identity request once after a short first timeout. OTA and configuration writes are not retried this way.
 
+**WBS06 stock v551 requires Scan Classic for its firmware update.** If a BLE
+probe finds v551, the bridge warns and disables OTA before sending any update
+command. Disconnect, put the scale back into Start App, choose **Scan Classic**,
+and connect to its Body entry. The identity probe confirms WBS06 and enables
+its 512-byte/four-packet Classic OTA path. After updating, reconnect with
+**Scan BLE** for normal YOW setup. Classic requires macOS or Linux; it is not
+available in the Windows bridge.
+
+Stock v551 repeatedly loses BLE after about 40 seconds on the tested Mac.
+Direct Classic OTA to YOW v127 passed on that Mac/scale; Linux's WBS06 Classic
+hardware path remains untested. The bridge implementation uses the exchange
+qualified by that diagnostic harness. See the [v551 investigation](../docs/wbs06-v551.md).
+
 An unrecognised model that speaks the same WPP identity protocol can supply credentials for the web app's read-only Withings firmware-offer lookup. Device-changing commands stay disabled. On macOS, enter the scale's pairing code when prompted; Bluetooth bonding does not register the scale with Withings or complete setup. Other Bluetooth services or probe formats need their own adapter.
 
 Body Smart/WBS13 supports stock v1311 / bootloader 2 and YOW v100–v103, generating the pinned v103 image. Its factory identity omits the secret; YOW firmware supplies it for device import. On v100–v103, the owner hostname, Wi-Fi settings, clock and explicit Complete Setup commands are available. Live OTA, reconnect/probe, setup, local-user roster adoption, HTTP capture and HTTPS sync to the YOW Cloudflare Worker passed on 31 October 2026, including weight, body composition, heart rate and recovery of queued readings. Use local server users for its roster: Withings import requires a separate client-certificate lookup.
@@ -47,6 +80,19 @@ WBS13 v103 adds a native-resolution YOW startup smiley with outward-tilted eyes 
 WBS13 is a supported model and uses the shared Bleak transport on macOS and Linux. Its Bluetooth workflow has been exercised on macOS; a Linux WBS13 hardware check remains outstanding. This is transport validation: the firmware image and server protocol are the same on either platform, and daily Wi-Fi sync does not use the computer. Factory-reset previously Withings-registered scales before setup. Remaining coverage checks are recorded in the [hardware checklist](../docs/hardware-acceptance.md) and [WBS13 firmware notes](../firmware/wbs13/v1311/README.md).
 
 WS-50/WBS02 uses Classic on macOS and Linux, with stock v1721 / bootloader 12 and YOW v1023. Its owner hostname, Wi-Fi settings, clock, Complete Setup and OTA share the WS-30 workflow; v1023 replaces the stock 37×26 Hello bitmap with the same approved smiley and forces HTTP. The owner server uses native `/once`, `/session` and `/measure` paths and MD5 authentication; the web app also accepts the `/cgi-bin/*` aliases on the scale-only listener. Vendor-profile imports remain on the shared SHA-256 compatibility exchange.
+
+Body+/WBS05 is available for testing its first YOW v100 OTA candidate, starting
+from stock v1651 / bootloader 6. The bridge verifies the Body+ identity and its
+own BLE service before enabling OTA. Generate Firmware downloads the pinned
+stock image and reproduces v100 without a compiler. The candidate uses the
+normal `FLASH` confirmation and remains labeled as awaiting a hardware test.
+On v100, hostname/HTTP/HTTPS, Wi-Fi, time and Complete Setup are available.
+Bridge 0.4.9 enables device import on stock v1651 and YOW v100. Accept the import
+prompt, then choose household users in **Scales → Edit Settings**. WBS05 uses
+local users rather than Withings account import; no UART certificate extraction
+is needed. Hardware OTA, hostname/protocol and Wi-Fi setup have been confirmed;
+the first complete roster/weigh-in sync remains to be checked. See the
+[WBS05 notes](../firmware/wbs05/v1651/README.md).
 
 ## Progress And Recovery
 

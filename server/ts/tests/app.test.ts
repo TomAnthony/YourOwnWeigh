@@ -249,11 +249,12 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
     const namedData = (await namedWeights.json()) as {
       user: { id: number };
       readings: {
-        weight_kg: string;
+        weight_kg: number;
         health_sync_acknowledged_at: string | null;
       }[];
     };
     assert.equal(namedData.user.id, 1);
+    assert.equal(namedData.readings[0].weight_kg, 73.25);
     assert.equal(namedData.readings[0].health_sync_acknowledged_at, null);
     assert.equal(
       (
@@ -295,9 +296,9 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
     );
     assert.equal(pending.status, 200);
     const entry = (await pending.json()) as {
-      reading: { id: number; weight_kg: string; date: string };
+      reading: { id: number; weight_kg: number; date: string };
     };
-    assert.equal(entry.reading.weight_kg, "73.250");
+    assert.equal(entry.reading.weight_kg, 73.25);
     assert.ok(entry.reading.date);
     assert.equal(
       (
@@ -819,7 +820,14 @@ test("enrollment accepts only registered models and firmware-safe owner hostname
     });
     const suffix = ".example.com";
     const host = (n: number) => `${"a".repeat(n - suffix.length)}${suffix}`;
-    // BLE models (WBS06/WBS04) stay at the documented 48-byte firmware cap;
+    const candidate = await enroll({
+      ...base("WBS06", "02:00:00:00:00:05", 100),
+      model: "WBS05", name: "Body+", bootloader_version: 6,
+      owner_host: host(48),
+    });
+    assert.equal(candidate.status, 303);
+    assert.match(new URL(candidate.headers.get("location")!, "https://local.test").searchParams.get("notice")!, /Choose its users/);
+    // BLE models stay at the documented 48-byte firmware cap;
     // classic models (WS-30/WBS02) keep their 59-byte patch buffer limit.
     const accepted = await enroll({
       ...base("WBS06", "24:E4:2F:12:34:57", 126),
@@ -873,6 +881,7 @@ test("enrollment accepts only registered models and firmware-safe owner hostname
       stored.results.map((row) => ({ ...row })),
       [
         { model: "WBS02", host: host(59) },
+        { model: "WBS05", host: host(48) },
         { model: "WBS06", host: host(48) },
       ],
     );
@@ -984,6 +993,81 @@ test("portable PBKDF2 hash logs in and admin rotation invalidates other sessions
     );
     assert.equal(stale.status, 303);
     assert.equal(stale.headers.get("location"), "/login");
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a WBS06 user limit counts seed people that were not imported", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "yow-ts-test-"));
+  const store = new LocalSqlite(join(directory, "test.sqlite3"));
+  const env: AppEnv = {
+    DB: store.asD1(),
+    ALLOW_HTTP_SCALE: true,
+    YOW_BOOTSTRAP_TOKEN: "dummy-test-bootstrap-token",
+  };
+  let cookie = "";
+  let csrf = "";
+  const post = (path: string, fields: Record<string, string>) =>
+    handleApp(
+      new Request(`https://local.test${path}`, {
+        method: "POST",
+        headers: {
+          Cookie: cookie,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ _csrf: csrf, ...fields }).toString(),
+      }),
+      env,
+    );
+  try {
+    const first = await handleApp(new Request("https://local.test/setup"), env);
+    cookie = first.headers.get("set-cookie")!.split(";")[0];
+    csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(await first.text())![1];
+    const setup = await post("/setup", {
+      bootstrap_token: "dummy-test-bootstrap-token",
+      password: "password-123",
+      confirm: "password-123",
+    });
+    assert.equal(setup.status, 303);
+    cookie = setup.headers.get("set-cookie")!.split(";")[0];
+    const dashboard = await handleApp(
+      new Request("https://local.test/", { headers: { Cookie: cookie } }),
+      env,
+    );
+    csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(await dashboard.text())![1];
+    await post("/scales", {
+      label: "Bathroom",
+      mac: "24:E4:2F:12:34:56",
+      secret: "private-device-secret",
+    });
+    // Seven Withings people stay on the scale; none was imported locally.
+    const seed = Array.from({ length: 7 }, (_, i) => ({ id: 5000 + i, sn: "OLD" }));
+    await env.DB.prepare(
+      "UPDATE scales SET model='WBS06',settings_ready=1,roster_snapshot=? WHERE id=1",
+    )
+      .bind(JSON.stringify(seed))
+      .run();
+    const user = (name: string) => ({
+      name,
+      short_name: name.slice(0, 3).toUpperCase(),
+      height_cm: "170",
+      age_years: "40",
+      sex: "1",
+      reference_weight_kg: "60",
+      scales: "1",
+    });
+    assert.equal((await post("/users", user("Alice"))).status, 303);
+    const rejected = await post("/users", user("Bob"));
+    assert.match(
+      new URL(rejected.headers.get("location")!, "https://local.test").searchParams.get("notice")!,
+      /keeps 7 Withings people .* at most eight users/,
+    );
+    const members = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM scale_users WHERE scale_id=1",
+    ).first<{ n: number }>();
+    assert.equal(members?.n, 1);
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });

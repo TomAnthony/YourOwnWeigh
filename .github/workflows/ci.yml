@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Pull requests run their own checks, so pushes are checked on main only.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_call:
 
@@ -11,6 +12,11 @@ permissions:
 
 jobs:
   linux-bridge:
+    # A new push to a pull request replaces its running check; main keeps
+    # one result per commit.
+    concurrency:
+      group: ci-linux-bridge-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,6 +33,11 @@ jobs:
           yow-bridge --help
           python -m yow_bridge.diagnose --help
   check:
+    # A new push to a pull request replaces its running check; main keeps
+    # one result per commit.
+    concurrency:
+      group: ci-check-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     # macOS exercises the real PyObjC callback bindings, without Bluetooth hardware.
     runs-on: macos-15
     timeout-minutes: 20

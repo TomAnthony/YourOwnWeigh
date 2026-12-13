@@ -15,7 +15,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    # The tag names the web app release: v0.5.0 needs WEB_APP_VERSION "0.5.0".
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag Matches Web App Version
+        run: |
+          web=$(sed -n 's/^export const WEB_APP_VERSION = "\(.*\)";$/\1/p' server/ts/version.ts)
+          if [ "v$web" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match WEB_APP_VERSION $web in server/ts/version.ts"
+            exit 1
+          fi
   check:
+    needs: version
     uses: ./.github/workflows/ci.yml
   publish:
     needs: check
@@ -46,3 +60,10 @@ jobs:
           gh release create "$RELEASE_TAG" dist/*.whl dist/*.tar.gz dist/*.shortcut dist/SHA256SUMS dist/RELEASE-NOTES.md \
             --verify-tag --title "YourOwnWeigh $RELEASE_TAG" \
             --notes-file dist/RELEASE-NOTES.md "${options[@]}"
+
+  image:
+    needs: publish
+    uses: ./.github/workflows/yow-image.yml
+    permissions:
+      contents: read
+      packages: write

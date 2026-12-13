@@ -6,6 +6,77 @@
   if (!root) return;
   const $ = (id) => document.getElementById(id);
   const csrf = root.dataset.csrf;
+  const localRosterModels = new Set((root.dataset.localRosterModels || "").split(","));
+  // The controller writes English. For other languages the server embeds
+  // English → translated pairs ({name} matches any text), and text is
+  // translated as it lands in the DOM. Unknown text stays as written.
+  const translations = (() => {
+    try {
+      return JSON.parse($("firmware-i18n")?.textContent || "[]");
+    } catch {
+      return [];
+    }
+  })().map(([source, target]) => {
+    const names = [];
+    const pattern = source
+      .split(/(\{\w+\})/)
+      .map((part) => {
+        const placeholder = /^\{(\w+)\}$/.exec(part);
+        if (!placeholder) return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        names.push(placeholder[1]);
+        return "([\\s\\S]+?)";
+      })
+      .join("");
+    return { names, target, pattern: new RegExp(`^${pattern}$`) };
+  });
+  const tr = (text) => {
+    if (!text || !/[A-Za-z]/.test(text)) return text;
+    for (const { names, target, pattern } of translations) {
+      const match = pattern.exec(text);
+      if (match)
+        return target.replace(/\{(\w+)\}/g, (whole, name) => {
+          const index = names.indexOf(name);
+          return index < 0 ? whole : tr(match[index + 1]);
+        });
+    }
+    for (const separator of ["\n", " · "])
+      if (text.includes(separator))
+        return text.split(separator).map(tr).join(separator);
+    return text;
+  };
+  if (translations.length && typeof MutationObserver === "function") {
+    const attributes = ["title", "placeholder", "aria-label"];
+    const translateNode = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = tr(node.data);
+        if (text !== node.data) node.data = text;
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        for (const name of attributes) {
+          const value = node.getAttribute(name);
+          const text = value && tr(value);
+          if (text && text !== value) node.setAttribute(name, text);
+        }
+        node.childNodes.forEach(translateNode);
+      }
+    };
+    new MutationObserver((records) => {
+      for (const record of records)
+        if (record.type === "childList") record.addedNodes.forEach(translateNode);
+        else if (record.type === "characterData") translateNode(record.target);
+        else {
+          const value = record.target.getAttribute(record.attributeName);
+          const text = value && tr(value);
+          if (text && text !== value)
+            record.target.setAttribute(record.attributeName, text);
+        }
+    }).observe(root, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: attributes,
+    });
+  }
   let socket,
     clientId,
     snapshot = {},
@@ -15,6 +86,7 @@
     flashArtifact = null,
     migration = null,
     offerIdentityKey = null,
+    connectionNotice = "",
     offerReport = "";
   let knownDevices = [],
     prompted = new Set(),
@@ -42,11 +114,18 @@
     "download-firmware",
     "check-firmware-offer",
   ];
-  const SCALE_LABELS = { WBS06: "Body (WBS06)", WBS03: "WS-30 (WBS03)", WBS02: "WS-50 (WBS02)", WBS13: "Body Smart (WBS13)", WBS04: "Body Cardio (WBS04)" };
+  const SCALE_LABELS = { WBS06: "Body (WBS06)", WBS03: "WS-30 (WBS03)", WBS02: "WS-50 (WBS02)", WBS13: "Body Smart (WBS13)", WBS04: "Body Cardio (WBS04)", WBS05: "Body+ (WBS05)", WBS05S: "Body+ (WBS05S)" };
   const CLASSIC = new Set(["WBS03", "WBS02"]);
   const label = (model) => SCALE_LABELS[model] || "WBS06";
   const uuid = () => crypto.randomUUID();
   const model = () => snapshot.device?.model || $("scale-model").value;
+  const needsClassic = (device) =>
+    device?.supported !== false && device?.model === "WBS06" &&
+    device.firmwareVersion === 551 && device.transport !== "classic";
+  const connectionWarning = (device) => device?.connectionWarning ||
+    (needsClassic(device)
+      ? "WBS06 v551 requires Classic Bluetooth for firmware updates. Disconnect, put the scale back in Start App, then use Scan Classic. Classic requires a Mac or Linux computer."
+      : "");
   const unknownFirmware = (artifact) =>
     !["known_release", "known_stock"].includes(artifact.classification);
   const flashPhrase = (artifact) =>
@@ -162,7 +241,7 @@
       !device || unsupported || (!caps.serverRead && !caps.wifiRead);
     $("set-server").disabled ||= !caps.serverWrite;
     $("install-firmware").disabled ||=
-      !caps.ota || !selectedArtifact || selectedArtifact.model !== model();
+      needsClassic(device) || !caps.ota || !selectedArtifact || selectedArtifact.model !== model();
     $("download-firmware").disabled ||= !selectedArtifact || unsupported;
     ["import-device", "export-device", "reveal-secret"].forEach((id) => {
       $(id).hidden =
@@ -195,7 +274,8 @@
     const limit = caps.hostnameMaxBytes || (CLASSIC.has(model()) ? 59 : 48);
     $("server-host").maxLength = limit;
     $("host-limits").textContent =
-      `Hostname Or IPv4 Address · Maximum ${limit} ASCII Bytes · No Scheme, Path Or Port`;
+      `Hostname Or IPv4 Address · Maximum ${limit} ASCII Bytes · No Scheme, Path Or Port` +
+      (device?.model === "WBS05S" ? " · Saving Requires Setup Mode" : "");
     const transports =
       caps.serverTransports ||
       (CLASSIC.has(model()) ? ["http"] : ["http", "https"]);
@@ -215,6 +295,11 @@
     const target = $("device-identity");
     target.replaceChildren();
     const d = snapshot.device;
+    // Keep the instructions visible if v551 drops its BLE connection before
+    // the user can act. A new scan or identified device replaces this notice.
+    if (d) connectionNotice = connectionWarning(d);
+    $("connection-warning").textContent = connectionNotice;
+    $("connection-warning").hidden = !connectionNotice;
     if (!d) {
       $("device-secret").hidden = true;
       $("device-secret").textContent = "";
@@ -248,6 +333,7 @@
       ],
       ["MAC", d.mac],
       ["Firmware", d.firmwareVersion],
+      ...(d.transport ? [["Connection", d.transport === "classic" ? "Bluetooth Classic" : "Bluetooth LE"]] : []),
       ["Bootloader", d.bootloaderVersion],
       ...(d.secretAvailable === false
         ? [["Secret", "Not Provided By Scale"]]
@@ -282,10 +368,10 @@
     if (known?.time_zone) $("scale-timezone").value = known.time_zone;
     if (snapshot.device.supported !== false) offerEnrollment();
     message(
-      snapshot.device.supported === false
+      connectionWarning(snapshot.device) || (snapshot.device.supported === false
         ? "Identity Read · This Model Is Not Yet Supported"
-        : "Connected And Ready",
-      false,
+        : "Connected And Ready"),
+      !!connectionWarning(snapshot.device),
       "connection",
     );
   }
@@ -493,7 +579,7 @@
         if (data.name !== "firmware.install") {
           const p = data.progress;
           progressMessage(
-            `${p.stage.replaceAll("_", " ")} ${p.bytesTotal ? `· ${Math.round((p.bytesDone / p.bytesTotal) * 100)}%` : ""}`,
+            `${p.stage.replaceAll("_", " ")}${p.bytesTotal ? ` · ${Math.round((p.bytesDone / p.bytesTotal) * 100)}%` : ""}`,
           );
           $("operation-progress").hidden = !p.bytesTotal;
           if (p.bytesTotal)
@@ -611,8 +697,8 @@
       prompted.add(d.mac);
       $("device-label").value = `${label(d.model)} ${d.mac.slice(-4)}`;
       $("enroll-description").textContent =
-        snapshot.device?.model === "WBS13"
-          ? "Save this Body Smart, then choose its local users in Scales → Edit Settings. Withings user import is unavailable for this model."
+        localRosterModels.has(snapshot.device?.model)
+          ? "Save this scale, then choose its local users in Scales → Edit Settings. Withings user import is unavailable for this model."
           : "Save this scale and check Withings for existing users and settings. You choose which new users to import.";
       $("enroll-dialog").showModal();
     }
@@ -646,7 +732,9 @@
       ? "Unknown Firmware"
       : artifact.classification === "known_stock"
         ? "Known Stock Firmware"
-        : "Known YOW Release";
+        : artifact.releaseStatus === "candidate"
+          ? "YOW Candidate · Awaiting Hardware Test"
+          : "Known YOW Release";
     $("firmware-info").hidden = false;
     $("firmware-info").textContent =
       `${artifact.filename} · v${artifact.version} · ${artifact.size.toLocaleString()} Bytes · ${classification}\nSHA-256: ${artifact.sha256}`;
@@ -717,6 +805,8 @@
     await action(async () => {
       const sequence = actionSequence;
       $("scale-model").value = scaleModel;
+      connectionNotice = "";
+      $("connection-warning").hidden = true;
       snapshot.candidates = [];
       renderCandidates([]);
       scanInProgress = true;
@@ -870,15 +960,17 @@
     $("device-label").value =
       `${label(model())} ${snapshot.device.mac.slice(-4)}`;
     $("enroll-description").textContent =
-      snapshot.device?.model === "WBS13"
-        ? "Save this Body Smart, then choose its local users in Scales → Edit Settings. Withings user import is unavailable for this model."
+      localRosterModels.has(snapshot.device?.model)
+        ? "Save this scale, then choose its local users in Scales → Edit Settings. Withings user import is unavailable for this model."
         : "Save this scale and check Withings for existing users and settings. You choose which new users to import.";
     $("enroll-dialog").showModal();
   };
   $("confirm-enroll").onclick = () =>
     action(async () => {
       $("enroll-dialog").close();
-      message("Reading Device Settings And Importing From Withings…");
+      message(localRosterModels.has(model())
+        ? "Reading Device Settings And Importing Scale…"
+        : "Reading Device Settings And Importing From Withings…");
       const result = await command("device.enroll", {
         approved: true,
         label: $("device-label").value,
@@ -1114,27 +1206,36 @@
   });
   $("wifi-form").onsubmit = (e) => {
     e.preventDefault();
-    action(async () => {
+    return action(async () => {
       const password = $("wifi-password").value;
       if (!password)
         throw new Error("Enter the Wi-Fi password before saving this network.");
       $("wifi-password").value = "";
+      $("wifi-password").placeholder = "";
       watchContact();
       const r = await command("device.connect_wifi", {
         ssid: $("wifi-ssid").value,
         password,
       });
-      $("wifi-password").placeholder =
-        r.joinStatus === "success" ? "••••••" : "";
+      const joined = r.joinStatus === "success";
+      // Readback only checks the SSID. It can still match the old record when
+      // a same-network password change joins successfully but is not saved.
+      const ssidMatches = r.storedSsidMatches === true;
+      $("wifi-password-hint").textContent =
+        "The password is not read back, so saving it has not been verified.";
       $("wifi-status").textContent =
-        r.joinStatus === "success"
-          ? "Wi-Fi Connected · Device Reported Success"
+        joined
+          ? ssidMatches
+            ? "Wi-Fi Connected · Stored SSID Matches"
+            : "Wi-Fi Connected · Stored SSID Not Confirmed"
           : "Wi-Fi Connection Failed · Check Credentials And 2.4 GHz WPA2 Network";
       message(
-        r.storedSsidMatches
-          ? "SSID Readback Matches. Use Complete Setup To Start Normal Operation."
-          : "SSID Readback Did Not Match",
-        !r.storedSsidMatches,
+        !joined
+          ? "Wi-Fi Connection Failed. Check The Network Name And Password."
+          : ssidMatches
+            ? "The scale joined Wi-Fi and its stored SSID matches. Whether the password was saved is unverified."
+            : "The scale joined Wi-Fi, but its stored SSID could not be confirmed. Check the server hostname and connectivity before retrying.",
+        !joined || !ssidMatches,
       );
     });
   };

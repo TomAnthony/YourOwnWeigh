@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
+import { roster } from "../scale_api.ts";
 
 async function harness() {
   const directory = mkdtempSync(join(tmpdir(), "yow-scale-users-"));
@@ -310,6 +311,58 @@ test("naming rejects an unknown candidate and an already assigned reading", asyn
       ),
       /already assigned/,
     );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("naming a person from the scale's roster keeps the scale's entry", async () => {
+  const h = await harness();
+  try {
+    const seed = {
+      id: 26954592,
+      sn: "SCL",
+      fn: "Scale Person",
+      ht: 1.8,
+      agt: 40,
+      sx: 0,
+      wt: 70,
+      fm: 131,
+      cr: 1700000000,
+      att: 0,
+      cs: "2,1,3,12",
+    };
+    await h.db
+      .prepare(
+        "UPDATE scales SET model='WBS04',roster_snapshot=?,roster_last_sent_at=1 WHERE id=1",
+      )
+      .bind(JSON.stringify([seed]))
+      .run();
+    await addReading(h.db, 1, [26954592], 1793937548);
+    const named = await h.post("/readings/1/name-scale-user", {
+      candidate_id: "26954592",
+      name: "Sam",
+      short_name: "SAM",
+      height_cm: "181",
+      birth_date: "1985-01-01",
+      sex: "0",
+      reference_weight_kg: "71.209",
+    });
+    assert.equal(named.status, 303);
+    const scale = await h.db
+      .prepare("SELECT * FROM scales WHERE id=1")
+      .first<Record<string, any>>();
+    assert.equal(scale!.roster_enabled, 1);
+    // The named person replaces the scale's own entry instead of being added
+    // as a new local user, so screens and other scale fields survive.
+    const sent = (await roster(h.env, scale as any)) as Array<
+      Record<string, any>
+    >;
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].id, 26954592);
+    assert.equal(sent[0].fn, "Sam");
+    assert.equal(sent[0].cs, "2,1,3,12");
+    assert.equal(sent[0].fm, 131);
   } finally {
     h.cleanup();
   }

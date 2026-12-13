@@ -49,3 +49,17 @@ export async function backfillRecognitionWeights(
     if (reference) Object.assign(user, reference);
   }
 }
+
+/** Scale user IDs a reading named as possible owners (`candidate_ids`). */
+export function readingCandidateIds(value: unknown): number[] {
+  try {
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (id) => Number.isSafeInteger(id) && id > 0 && id < 2147483648,
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}

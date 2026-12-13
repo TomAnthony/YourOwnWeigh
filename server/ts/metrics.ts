@@ -1,6 +1,6 @@
 /** Known public Withings metric IDs. Unknown IDs remain available as raw measures.
- * Values retain the wire integer/exponent representation; named API values are
- * decimal strings so clients do not have to round binary floating-point values.
+ * Raw measures retain the exact wire integer/exponent representation; named API
+ * values are JSON numbers so clients need no locale-dependent text parsing.
  */
 export const METRICS = [
   { type: 1, key: "weight_kg", label: "Weight", unit: "kg" },
@@ -43,6 +43,20 @@ export const METRICS = [
   },
 ] as const;
 export type Metric = (typeof METRICS)[number];
+// A WBS04 sends vascular age 0 when it cannot work one out (for example
+// without a birth date). Stored measures keep it; it is not shown as an age.
+const ZERO_MEANS_NONE = [155];
+const HAS_VALUE_SQL = `NOT (json_extract(m.value,'$.type') IN (${ZERO_MEANS_NONE.join(",")}) AND json_extract(m.value,'$.value')=0)`;
+export function hasValue(measure: { type: number; value: number }): boolean {
+  return !(ZERO_MEANS_NONE.includes(measure.type) && measure.value === 0);
+}
+/** SQL condition on readings `r` that holds a value for this metric; type 1
+ * also matches the original weight columns. Bind the metric for other types. */
+export function readingHasMetricSql(metric: number): string {
+  return metric === 1
+    ? "r.weight_value IS NOT NULL"
+    : `EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=? AND ${HAS_VALUE_SQL})`;
+}
 export type Measure = {
   type: number;
   value: number;
@@ -51,12 +65,18 @@ export type Measure = {
   [key: string]: unknown;
 };
 
-export function decimalValue(value: number, exponent: number): string {
-  const sign = value < 0 ? "-" : "";
-  let digits = String(Math.abs(value));
-  if (exponent >= 0) return sign + digits + "0".repeat(exponent);
-  digits = digits.padStart(-exponent + 1, "0");
-  return sign + digits.slice(0, exponent) + "." + digits.slice(exponent);
+export function metricValue(value: number, exponent: number): number {
+  if (
+    !Number.isSafeInteger(value) ||
+    !Number.isInteger(exponent) ||
+    exponent < -12 ||
+    exponent > 12
+  )
+    throw new Error("Invalid stored measurement");
+  // Parse the decimal value once, avoiding rounding from multiplying by an
+  // already-rounded binary fraction such as 10 ** -3. Number parsing does not
+  // depend on the locale.
+  return Number(`${value}e${exponent}`);
 }
 export function storedMeasures(row: Record<string, any>): Measure[] {
   const parsed = JSON.parse(row.measures_json);
@@ -130,22 +150,24 @@ export function validateStoredMetrics(row: Record<string, any>): void {
       throw new Error("Invalid stored measurement group");
   }
 }
-export function namedMetrics(row: Record<string, any>): Record<string, string> {
+export function namedMetrics(row: Record<string, any>): Record<string, number> {
   const measures = storedMeasures(row);
   return Object.fromEntries(
     METRICS.flatMap((metric) => {
-      const found = measures.filter((m) => m.type === metric.type);
+      const found = measures.filter(
+        (m) => m.type === metric.type && hasValue(m),
+      );
       if (metric.type === 1 && !found.length && row.weight_value != null)
         return [
           [
             metric.key,
-            decimalValue(Number(row.weight_value), Number(row.weight_unit)),
+            metricValue(Number(row.weight_value), Number(row.weight_unit)),
           ],
         ];
       // Segmented readings must remain individually identifiable in measures;
       // don't arbitrarily choose a body segment as a whole-body metric.
       return found.length === 1
-        ? [[metric.key, decimalValue(found[0].value, found[0].unit)]]
+        ? [[metric.key, metricValue(found[0].value, found[0].unit)]]
         : [];
     }),
   );
@@ -156,8 +178,9 @@ export async function observedMetrics(
 ): Promise<Metric[]> {
   const result = await db
     .prepare(
-      "SELECT DISTINCT json_extract(m.value,'$.type') AS type FROM readings r, json_each(r.measures_json) m" +
-        (userId === undefined ? "" : " WHERE r.user_id=?"),
+      "SELECT DISTINCT json_extract(m.value,'$.type') AS type FROM readings r, json_each(r.measures_json) m WHERE " +
+        HAS_VALUE_SQL +
+        (userId === undefined ? "" : " AND r.user_id=?"),
     )
     .bind(...(userId === undefined ? [] : [userId]))
     .all<{ type: number }>();

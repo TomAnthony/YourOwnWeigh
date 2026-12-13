@@ -1,6 +1,6 @@
 /** Shared scale ingestion, with model-specific authentication/responses. */
 import { ws30MD5 } from "./ws30_md5.ts";
-import { scaleModel } from "./models.ts";
+import { isBodyPlus, scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
 import {
   backfillRecognitionWeights,
@@ -37,6 +37,11 @@ type ScaleRow = {
 };
 
 const NONCE_TTL = 120;
+// Seeded models that also receive local users outside their Withings roster.
+export const APPENDS_LOCAL_USERS = new Set(["WBS06", "WBS04"]);
+// Models confirmed to use the birth date (bd) sent with each person: a WBS04
+// works out vascular age from it. Other firmware parses bd too, unconfirmed.
+const SENDS_BIRTH_DATE = new Set(["WBS04"]);
 // browser_auth_limits also holds browser/Sync API counters with a ten-minute window.
 const AUTH_LIMIT_RETENTION = 600;
 const MAX_LIVE_CHALLENGES = 1024;
@@ -57,6 +62,14 @@ export function screenIds(cs: unknown): number[] | null {
     return null;
   return cs.split(",").map(Number);
 }
+/** Battery percentage from a session form: exactly one whole number 0-100. */
+export function batteryLevel(params: URLSearchParams): number | null {
+  const values = params.getAll("batterylvl");
+  if (values.length !== 1 || !/^\d{1,3}$/.test(values[0])) return null;
+  const level = Number(values[0]);
+  return level <= 100 ? level : null;
+}
+
 function randomHex(bytes: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -169,6 +182,10 @@ async function once(
   request: Request,
   params: URLSearchParams,
 ): Promise<Response> {
+  // Wi-Fi provisioning (including WBS05 v1651/YOW v100) probes the web
+  // service before persisting credentials. This is reachability only: no
+  // device enrollment, authentication challenge or session is created.
+  if (params.get("action") === "probe") return json({ status: 0 });
   if (params.get("action") !== "get") return error(400, "unsupported action");
   const timestamp = now();
   const key = await limitKey(request, "scale-once");
@@ -260,9 +277,14 @@ function timeSettings(scale: ScaleRow): {
   return zoneTriplet(scale.time_zone);
 }
 
-function ageFromDOB(value: string): number {
+function birthTime(value: string): number {
   const born = Date.parse(`${value}T00:00:00Z`);
   if (!Number.isFinite(born)) throw new Error("Invalid birth date");
+  return born;
+}
+
+function ageFromDOB(value: string): number {
+  const born = birthTime(value);
   const today = new Date();
   const midnight = Date.UTC(
     today.getUTCFullYear(),
@@ -278,7 +300,7 @@ export async function roster(
   env: ScaleEnv,
   scale: ScaleRow,
 ): Promise<object[]> {
-  if (scale.model === "WBS13") {
+  if (scaleModel(scale.model)?.localRoster) {
     const { results } = await env.DB.prepare(
       "SELECT u.* FROM users u JOIN scale_users su ON su.user_id=u.id WHERE su.scale_id=? AND u.active=1 ORDER BY su.rank,u.id",
     )
@@ -311,7 +333,8 @@ export async function roster(
         fm: 3,
         cr: u.reference_weight_at ?? u.created_at,
         att: 0,
-        cs: composition ? "2,1,3" : "2",
+        // Body+ has weight/composition screens, but no heart-rate sensor.
+        cs: composition ? (isBodyPlus(scale.model) ? "2,1" : "2,1,3") : "2",
       };
     });
   }
@@ -326,32 +349,60 @@ export async function roster(
   )
     throw new Error("Invalid roster baseline");
   const { results } = await env.DB.prepare(
-    "SELECT u.*,su.scale_id AS membership FROM users u LEFT JOIN scale_users su ON su.user_id=u.id AND su.scale_id=?",
+    "SELECT u.*,su.scale_id AS membership,su.rank AS membership_rank FROM users u LEFT JOIN scale_users su ON su.user_id=u.id AND su.scale_id=?",
   )
     .bind(scale.id)
     .all<Record<string, any>>();
   const byId = new Map(results.map((u) => [u.id, u]));
   await backfillRecognitionWeights(env.DB, results);
+  const overlay = (entry: Record<string, any>, user: Record<string, any>) => ({
+    ...entry,
+    id: user.id,
+    sn: user.short_name,
+    fn: user.name,
+    ht: user.height_cm / 100,
+    agt: user.birth_date ? ageFromDOB(user.birth_date) : user.age_years,
+    sx: user.sex,
+    wt: user.reference_weight_kg,
+    ...(user.reference_weight_at !== null
+      ? { cr: user.reference_weight_at }
+      : {}),
+    // Birth date in Unix seconds. A WBS04 reports vascular age 0 without it,
+    // and it rebuilds every person from the roster it receives.
+    ...(user.birth_date && SENDS_BIRTH_DATE.has(scale.model)
+      ? { bd: Math.floor(birthTime(user.birth_date) / 1000) }
+      : {}),
+  });
   const users = baseline.flatMap((entry) => {
     const user = byId.get(entry.id);
     if (!user) return [entry]; // Not imported locally: keep the scale's person.
     if (!user.active || !user.membership) return [];
-    return [
-      {
-        ...entry,
-        id: user.id,
-        sn: user.short_name,
-        fn: user.name,
-        ht: user.height_cm / 100,
-        agt: user.birth_date ? ageFromDOB(user.birth_date) : user.age_years,
-        sx: user.sex,
-        wt: user.reference_weight_kg,
-        ...(user.reference_weight_at !== null
-          ? { cr: user.reference_weight_at }
-          : {}),
-      },
-    ];
+    return [overlay(entry, user)];
   });
+  if (APPENDS_LOCAL_USERS.has(scale.model)) {
+    // A scale that never had a Withings roster (or not enough people on it)
+    // also receives local users chosen for it. They use the same entry shape
+    // as an edited seed; a WBS06 accepted and attributed an edited seed on
+    // hardware (issue #22). Seed people keep their slots and order.
+    const listed = new Set(baseline.map((entry) => entry.id));
+    const added = results
+      .filter((u) => u.active && u.membership && !listed.has(u.id))
+      .sort((a, b) => a.membership_rank - b.membership_rank || a.id - b.id);
+    const template = {
+      // Withings seeds Body Cardio people with fm 131 (3 plus bit 7); the
+      // WBS04 firmware ignores `ft`.
+      fm: scale.model === "WBS04" ? 131 : 3,
+      att: 0,
+      ft: [],
+      cs: typeof baseline[0]?.cs === "string" ? baseline[0].cs : "2",
+    };
+    for (const user of added)
+      users.push(
+        overlay({ ...template, cr: user.reference_weight_at ?? user.created_at }, user),
+      );
+    if (users.length > 8)
+      throw new Error("A scale can have at most eight users");
+  }
   if (!users.length) throw new Error("An empty roster has not been qualified");
   return users;
 }
@@ -457,7 +508,7 @@ async function newSession(
   if (
     !classic &&
     (!scale.settings_ready ||
-      (!["WBS13", "WBS04"].includes(scale.model) &&
+      (!model?.localRoster && scale.model !== "WBS04" &&
         (!scale.screen_response || !scale.summary_response)))
   ) {
     await env.DB.batch([
@@ -479,7 +530,7 @@ async function newSession(
     );
   }
   let users: object[] | undefined;
-  if (!classic && (scale.roster_enabled || scale.model === "WBS13")) {
+  if (!classic && (scale.roster_enabled || model?.localRoster)) {
     try {
       users = await roster(env, scale);
     } catch {
@@ -534,6 +585,14 @@ async function newSession(
       `UPDATE scales SET last_session_at=? WHERE id=? AND ${present}`,
     ).bind(timestamp, scale.id, token),
   ];
+  const battery = batteryLevel(params);
+  if (battery !== null) {
+    statements.push(
+      env.DB.prepare(
+        `UPDATE scales SET battery_level=? WHERE id=? AND ${present}`,
+      ).bind(battery, scale.id, token),
+    );
+  }
   const reportedVersion = sessionFirmware(params, scale.model);
   if (reportedVersion !== null) {
     statements.push(
@@ -647,11 +706,13 @@ async function fixture(
     return error(400, "unsupported action");
   const scale = await requireDeviceSession(env, params, endpoint);
   if (!scale) return error(403, "invalid session");
-  if (scale.model === "WBS13" || scale.model === "WBS04") {
-    // WBS04 (Body Cardio) builds its screen config dynamically from the roster
-    // `cs` screen IDs, like WBS13, instead of a captured Withings fixture. This
-    // supplies the heart-rate / PWV / vascular-age screens so the scale runs the
-    // full measurement sequence rather than weight only.
+  if (scaleModel(scale.model)?.localRoster || scale.model === "WBS04") {
+    // Build display settings from this model's roster screen IDs. Body Cardio
+    // preserves imported screen selections; local rosters supply their own.
+    if (endpoint === "weather") {
+      await audit(env.DB, scale.id, endpoint, "suppressed").run();
+      return json({ status: 0, body: isBodyPlus(scale.model) ? { series: [] } : {} });
+    }
     let body: object = endpoint === "summary" ? [] : {};
     if (endpoint === "screen") {
       const users = (await roster(env, scale)) as Array<{

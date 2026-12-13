@@ -52,6 +52,26 @@ request scheme and per-client login limits). The image already sets
 `YOW_TRUST_PROXY=1`, so it honours these headers from loopback and private
 (LAN/Docker) addresses only.
 
+### TLS certificate: keep the chain small
+
+An HTTPS scale only accepts handshake records of up to 4096 bytes. A large
+certificate chain makes it abort the handshake with a `record_overflow` alert,
+and no request ever reaches the server. Use an ECDSA (P-256) certificate. An
+RSA-2048 chain also stays under the limit, but RSA-4096 (or a long chain) does
+not.
+
+Traefik's ACME resolver issues RSA-4096 by default, so set the key type on the
+resolver used for this router:
+
+```yaml
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      keyType: EC256
+```
+
+Caddy uses ECDSA by default. With certbot, pass `--key-type ecdsa`.
+
 ### Proxy on another machine
 
 The compose publishes the port on the host's loopback only, so the proxy must
@@ -87,3 +107,14 @@ connects to this server through the proxy; only the server runs in Docker.
 ## Update
 
 `docker compose pull && docker compose up -d`.
+
+The CI publishes these image tags:
+
+| Tag | Contents |
+| --- | --- |
+| `latest` | the latest release |
+| `1.2.3` | exactly this release, to pin a version |
+| `1.2` | the latest patch release of 1.2 |
+| `edge` | the latest server or Docker change on `main`, for testing; may change any time |
+
+Release images are only published after the release passed CI. The compose uses `latest`; to test upcoming changes, switch it to `edge`. A manual run of the workflow on another branch publishes that branch under its name (for example `my-branch`).

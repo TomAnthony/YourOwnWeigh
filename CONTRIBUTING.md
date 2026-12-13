@@ -1,11 +1,11 @@
 # Contributing
 
-There are 3 areas that can help:
+There are two primary areas to help expand support:
 
-1. Adding Windows support to the Python bridge.
-2. Adding support for more models of scales. You need to be comfortable with modding firmware, or trust AI to do it for you, and be willing to then install that on your own device. We will only accept PRs where you confirm you have tested the firmware on the model you are support.
-3. Adding more `<model, firmware>` pairs. A bluetooth connection can read the model, and confirm what firmware Withings is advertising for it.
+1. Adding support for more models of scales. You need to be comfortable with modding firmware, or trust AI to do it for you, and be willing to then install that on your own device. We will only accept PRs where you confirm you have tested the firmware on the model you are support.
+2. Adding more `<model, firmware>` pairs. A bluetooth connection can read the model, and confirm what firmware Withings is advertising for it.
 
+However, bug fixes, functionality refinements, and other ideas are all welcome!
 
 ## Known Firmware Versions
 
@@ -15,6 +15,8 @@ These models are mapped:
 | --- | --- | --- |
 | Body (**WBS13**) | v1311 | https://wbs13-fw.withings.net/wbs13/wbs13_1311_lb2w93.bin |
 | Body (**WBS06**) | v1181 | http://cdnfw.withings.net/wbs06/wbs06_1181_XFUxfc.bin |
+| Body+ (**WBS05**) | v1651 | http://cdnfw.withings.net/wbs05/wbs05_1651_LJ24pf.bin |
+| Body+ (**WBS05S**) | v171 | http://cdnfw.withings.net/wbs05s/wbs05s_171_jm1oTs.bin |
 | Body Cardio (**WBS04**) | v2231 | http://cdnfw.withings.net/wbs04/wbs04_2231_1xHtQN.bin |
 | Wireless Scale (**WS-30 / WBS03**) | v921 | http://cdnfw.withings.net/wbs03/wbs03_921_dR7wKb.bin |
 | Smart Body Analyzer (**WS-50 / WBS02**) | v1721 | http://cdnfw.withings.net/wbs02/wbs02_1721_qrH14m.bin |
@@ -38,6 +40,22 @@ Once you have those, you need to patch that firmware to:
 - Test on hardware: update, reboot, confirm version, retain configuration, and deliver a real reading with the correct user, value and timestamp.
 
 When submitting a PR _please confirm your model as read physically from the device, and that you've tested the firmware end to end on that device_.
+
+## Translations
+
+All UI text lives in `server/ts/i18n.ts`. English (`en`) is the source catalog and the fallback.
+
+- Every other catalog is typed `Record<MessageKey, string>`, so `npm run server:typecheck` fails when a key is missing.
+- Keep placeholders such as `{model}` as they are.
+- The firmware page script (`server/static/firmware.js`) and the bridge write English. The server hands the page the `fw.` and `msg.` pairs, and the page translates text as it appears. A new bridge progress stage needs a `fw.stage…` key.
+- Keep terms consistent within a catalog. The German one, for example, uses the informal "du" and "Personen" for the people on a scale.
+
+To add a language:
+
+1. Add its code to `LANGUAGES`.
+2. Add a catalog typed `Record<MessageKey, string>` next to `de` and register it in `CATALOGS`.
+3. Add its locale for dates and numbers to `LOCALES` and its own name to `LANGUAGE_NAMES`.
+4. Run `npm run server:typecheck` and `npm run server:test` (`server/ts/tests/i18n.test.ts` covers the catalogs).
 
 
 # AI Usage

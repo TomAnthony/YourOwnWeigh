@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ModelSpec:
-    transport: str  # "ble" | "classic"
+    transport: str  # Default scan transport: "ble" | "classic".
     name: re.Pattern  # matched against the probe's advertised name via .search
     bootloader: int
     hardware: int | None  # required hardwareVersion; None = unchecked (Classic)
@@ -26,6 +26,39 @@ class ModelSpec:
 
 
 MODELS: dict[str, ModelSpec] = {
+    "WBS05": ModelSpec(
+        transport="ble",
+        name=re.compile(r"\ABody\+\Z"),
+        bootloader=6,
+        hardware=0xFFFFFF,
+        require_modern=False,
+        mtu=20,
+        export_format="YOW-BLE-device-v1",
+        owner_firmware=(100,),
+        known_firmware=(1651, 100),
+        hostname_limit=48,
+        display="Body+",
+    ),
+    "WBS05S": ModelSpec(
+        # Later Body+ revision: bootloader 8, stock firmware 171, its own BLE
+        # WPP UUID pair (…-000d-…) and container layout. Stock 171 flashes; the
+        # patch set remaps the version to 100 (like every other model). v100 adds
+        # WPP command 0x170 (owner-hostname injection): the handler writes the
+        # host into DBLIB item 2, which the stock URL builder already reads, so
+        # the server is set by a WPP owner write — no DNS redirect — and
+        # serverRead/Write are enabled for v100. See firmware/wbs05s and issue #19.
+        transport="ble",
+        name=re.compile(r"\ABody\+\Z"),
+        bootloader=8,
+        hardware=0xFFFFFF,
+        require_modern=False,
+        mtu=20,
+        export_format="YOW-BLE-device-v1",
+        owner_firmware=(100,),
+        known_firmware=(171, 100),
+        hostname_limit=48,
+        display="Body+ (WBS05S)",
+    ),
     "WBS06": ModelSpec(
         transport="ble",
         name=re.compile(r"\ABody\Z"),
@@ -35,7 +68,7 @@ MODELS: dict[str, ModelSpec] = {
         mtu=20,
         export_format="YOW-BLE-device-v1",
         owner_firmware=(123, 124, 125, 126, 127),
-        known_firmware=(1181, 123, 124, 125, 126, 127),
+        known_firmware=(551, 1181, 123, 124, 125, 126, 127),
         hostname_limit=48,
         display="Body",
     ),
@@ -101,6 +134,8 @@ def spec(model: str) -> ModelSpec:
 def classic_model_for(bootloader: int, name: str) -> str | None:
     """Classic model whose probe identity matches, for scan-time normalization."""
     for model, s in MODELS.items():
-        if s.transport == "classic" and s.bootloader == bootloader and s.name.search(name):
+        # WBS06 is dual-mode. Its stock v551 update uses Classic; the session
+        # checks the hardware and firmware before enabling that route.
+        if (s.transport == "classic" or model == "WBS06") and s.bootloader == bootloader and s.name.search(name):
             return model
     return None
