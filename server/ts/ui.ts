@@ -274,8 +274,8 @@ export function dashboardPage(
       : `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
   }`;
 }
-/** Scale user IDs of a reading that no local user has yet; a local user is
- * picked with "Assign To" instead. */
+/** Scale user IDs of a reading that no local user has yet, retired users
+ * included; a local user is picked with "Assign To" instead. */
 function unnamedIds(reading: Row, users: Row[]): number[] {
   return readingCandidateIds(reading.candidate_ids).filter(
     (id) => !users.some((user) => user.id === id),
@@ -312,6 +312,9 @@ export function readingsPage(
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
+  // `users` holds retired people too, so their IDs are not offered for naming;
+  // only active people can be picked for "Assign To".
+  const active = users.filter((u) => u.active !== 0);
   return `<section><h1>${T("nav.readings")}</h1>${metricPicker(metrics, metric, "metric", {}, t)}
     ${
       readings.length
@@ -327,7 +330,7 @@ export function readingsPage(
                 unnamed.length
                   ? `<button type="button" class="secondary" data-open-dialog="name-scale-user-${e(r.id)}">${T("readings.nameScaleUser")}</button>`
                   : ""
-              }${users.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="hint">${T("readings.assignTo")}</label><select name="user_id" required><option value="">${T("readings.chooseUser")}</option>${users.map((u) => option(u.id, u.name, "")).join("")}</select><button>${T("readings.assign")}</button></form>` : ""}
+              }${active.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="hint">${T("readings.assignTo")}</label><select name="user_id" required><option value="">${T("readings.chooseUser")}</option>${active.map((u) => option(u.id, u.name, "")).join("")}</select><button>${T("readings.assign")}</button></form>` : ""}
       <form action="/readings/${e(r.id)}/delete" method="post" data-confirm="${T("readings.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("common.delete")}</button></form></div>`
         }</td></tr>`;
       })

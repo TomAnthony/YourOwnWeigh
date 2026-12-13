@@ -456,3 +456,55 @@ test("naming a seed keeps it on every scale whose roster lists it", async () => 
     h.cleanup();
   }
 });
+
+test("a retired person's scale ID is not offered for naming", async () => {
+  const h = await harness();
+  try {
+    await h.db
+      .prepare(
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,active) VALUES(26954592,'Retired','RET',170,40,0,70,1,0)",
+      )
+      .run();
+    await addReading(h.db, 1, [26954592], 1793937548);
+    const page = await (await h.request("/readings")).text();
+    assert.match(page, /26954592/);
+    assert.doesNotMatch(page, /name-scale-user/);
+    assert.doesNotMatch(page, /<option value="26954592"/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("naming an existing person does not restore a scale they were removed from", async () => {
+  const h = await harness();
+  try {
+    await h.db
+      .prepare(
+        "INSERT INTO scales(id,label,model,mac,secret,settings_ready,time_zone,roster_snapshot) VALUES(2,'Upstairs','WBS06','020000000002','fedcba9876543210',1,'UTC',?)",
+      )
+      .bind(JSON.stringify([seedPerson(1001)]))
+      .run();
+    await h.db
+      .prepare(
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(1001,'Sam','SAM',181,40,0,71,1)",
+      )
+      .run();
+    await addReading(h.db, 1, [1001], 1793937548);
+    const named = await h.post("/readings/1/name-scale-user", {
+      candidate_id: "1001",
+      ...samForm,
+    });
+    assert.equal(named.status, 303);
+    const scales = await h.db
+      .prepare(
+        "SELECT scale_id FROM scale_users WHERE user_id=1001 ORDER BY scale_id",
+      )
+      .all<{ scale_id: number }>();
+    assert.deepEqual(
+      scales.results.map((row) => row.scale_id),
+      [1],
+    );
+  } finally {
+    h.cleanup();
+  }
+});
