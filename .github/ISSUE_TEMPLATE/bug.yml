@@ -1,6 +1,7 @@
 name: Bug report
 description: Something in YOW doesn't work as expected
 labels: [bug]
+type: Bug
 body:
   - type: textarea
     id: what
