@@ -1,0 +1,32 @@
+name: Issue labels
+
+# Adds an area label from the "When did it happen?" field of the bug form.
+# Weighing, syncing and web UI issues stay without an area label.
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  area:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const areas = {
+              "Installing or running YOW (Docker)": "docker/ci",
+              "Setting up or flashing the scale over Bluetooth": "bridge",
+            };
+            const match = /### When did it happen\?\s+([^\n]+)/.exec(context.payload.issue.body ?? "");
+            const label = match && areas[match[1].trim()];
+            if (!label) return;
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: [label],
+            });

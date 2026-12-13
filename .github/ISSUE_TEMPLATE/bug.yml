@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in YOW doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: When did it happen?
+      options:
+        - Installing or running YOW (Docker)
+        - Setting up or flashing the scale over Bluetooth
+        - Weighing, syncing or the web UI
+        - Not sure
+  - type: input
+    id: scale
+    attributes:
+      label: Scale model and firmware
+      description: As shown on the Scales page or by the bridge scan, e.g. "Body Cardio (WBS04), firmware 101"
+  - type: input
+    id: version
+    attributes:
+      label: YOW version
+      description: Shown in the footer of the web UI, e.g. 0.5.0
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server or bridge output around the problem. Please remove your scale's secret before posting.
+      render: text

@@ -1,0 +1,22 @@
+name: New scale model
+description: Help add support for a Withings scale YOW doesn't support yet
+labels: [new model]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Scale
+      description: Product name and model number, e.g. "Body Comp (WBS12)"
+    validations:
+      required: true
+  - type: textarea
+    id: scan
+    attributes:
+      label: Bridge scan result
+      description: Model, firmware and bootloader version as shown by the bridge scan (read-only, nothing is changed on the scale). Please remove the scale's secret.
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: What you tried so far, and whether you can test builds on your scale.
