@@ -183,10 +183,6 @@ export function isBodyPlus(model: string | null | undefined): boolean {
   return model === "WBS05" || model === "WBS05S";
 }
 
-export function scaleModel(
-  model: string | null | undefined,
-): ScaleModel | null {
-  return model != null && Object.hasOwn(SCALE_MODELS, model)
-    ? SCALE_MODELS[model]
-    : null;
+export function scaleModel(model: string | null | undefined): ScaleModel | null {
+  return model != null && Object.hasOwn(SCALE_MODELS, model) ? SCALE_MODELS[model] : null;
 }
