@@ -204,7 +204,7 @@ export class LocalSqlite {
     if (!columns("scale_users").has("screens"))
       this.database.exec(
         readFileSync(
-          join(ROOT, "server/migrations/0012_screen_order.sql"),
+          join(ROOT, "server/migrations/0013_screen_order.sql"),
           "utf8",
         ),
       );
