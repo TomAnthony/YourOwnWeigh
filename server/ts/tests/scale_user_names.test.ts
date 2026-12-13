@@ -508,3 +508,22 @@ test("naming an existing person does not restore a scale they were removed from"
     h.cleanup();
   }
 });
+
+test("next to a retired person, unknown IDs and active people stay available", async () => {
+  const h = await harness();
+  try {
+    await h.db
+      .prepare(
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at,active) VALUES(1001,'Retired','RET',170,40,0,70,1,0),(1002,'Active','ACT',170,40,0,70,1,1)",
+      )
+      .run();
+    await addReading(h.db, 1, [1001, 1003], 1793937548);
+    const page = await (await h.request("/readings")).text();
+    assert.match(page, /name-scale-user/);
+    assert.match(page, /name="candidate_id" value="1003"/);
+    assert.doesNotMatch(page, /value="1001"/);
+    assert.match(page, /<option value="1002"/);
+  } finally {
+    h.cleanup();
+  }
+});
