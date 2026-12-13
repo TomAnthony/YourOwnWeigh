@@ -110,7 +110,7 @@ class Commands(unittest.IsolatedAsyncioTestCase):
         identity = await self.connect_demo("WBS02")
         self.assertEqual(identity["firmwareVersion"], 1023)
 
-    async def test_all_registry_models_simulate_supported_identities(self):
+    async def test_all_registry_models_simulate_recognised_identities(self):
         from yow_bridge.models.registry import MODELS
 
         for model in MODELS:
@@ -118,7 +118,12 @@ class Commands(unittest.IsolatedAsyncioTestCase):
                 identity = await self.connect_demo(model)
                 self.assertEqual(identity["model"], model)
                 self.assertRegex(identity["mac"], r"\A[0-9a-f]{12}\Z")
-                self.assertTrue(identity["capabilities"]["ota"])
+                # A model with reviewed firmware simulates as flashable; a
+                # model with an empty known_firmware tuple would be identity-only,
+                # with OTA disabled. (Every current registry model is reviewed.)
+                reviewed = bool(MODELS[model].known_firmware)
+                self.assertEqual(identity["supported"], reviewed)
+                self.assertEqual(identity["capabilities"]["ota"], reviewed)
                 await self.run_command(
                     command(
                         "device.disconnect",

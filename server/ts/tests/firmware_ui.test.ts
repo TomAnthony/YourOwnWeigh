@@ -272,6 +272,33 @@ test("WBS05 candidate is labeled, uses FLASH, and allows enrollment", async () =
   assert.equal(commands[0].parameters.confirmation, "FLASH");
 });
 
+test("WBS05S is labeled, keeps the HTTPS-first transport list, and keeps a chosen transport", async () => {
+  const workspace = firmwareWorkspace("test");
+  assert.match(workspace, /value="WBS05S">Body\+ \(WBS05S\)/);
+  // HTTPS is preselected by the markup's first option, as for every model.
+  assert.match(workspace, /<select id="server-transport"><option value="https">/);
+  const { get, device, emit } = browser("known_release", "WBS05S");
+  assert.match(get("generate-firmware").textContent, /Body\+ \(WBS05S\)/);
+  const capabilities = {
+    ota: true, enrollment: true, serverWrite: true,
+    serverTransports: ["http", "https"],
+  };
+  const connect = (next: any) => emit({ kind: "connection", connected: true, snapshot: {
+    state: next ? "connected" : "disconnected", device: next,
+  } });
+  get("server-transport").value = "https";
+  connect({ ...device, capabilities });
+  assert.equal(get("server-transport").value, "https");
+  assert.match(get("host-limits").textContent, /Saving Requires Setup Mode/);
+  // A user's HTTP choice survives a reconnect; the UI never resets it.
+  get("server-transport").value = "http";
+  connect(null);
+  connect({ ...device, capabilities });
+  assert.equal(get("server-transport").value, "http");
+  connect({ ...device, model: "WBS05", capabilities: { ota: true, serverTransports: ["http", "https"] } });
+  assert.doesNotMatch(get("host-limits").textContent, /Setup Mode/);
+});
+
 for (const simulated of [true, false]) {
   for (const [selected, family] of [
     ["WBS06", "ble"],

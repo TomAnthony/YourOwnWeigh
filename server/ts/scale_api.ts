@@ -1,7 +1,13 @@
 /** Shared scale ingestion, with model-specific authentication/responses. */
 import { ws30MD5 } from "./ws30_md5.ts";
-import { scaleModel } from "./models.ts";
+import { isBodyPlus, scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
+import {
+  screenChoice,
+  screenIds,
+  shownScreens,
+  type ScreenChoice,
+} from "./screens.ts";
 import {
   backfillRecognitionWeights,
   refreshRecognitionWeight,
@@ -37,6 +43,11 @@ type ScaleRow = {
 };
 
 const NONCE_TTL = 120;
+// Seeded models that also receive local users outside their Withings roster.
+export const APPENDS_LOCAL_USERS = new Set(["WBS06", "WBS04"]);
+// Models confirmed to use the birth date (bd) sent with each person: a WBS04
+// works out vascular age from it. Other firmware parses bd too, unconfirmed.
+const SENDS_BIRTH_DATE = new Set(["WBS04"]);
 // browser_auth_limits also holds browser/Sync API counters with a ten-minute window.
 const AUTH_LIMIT_RETENTION = 600;
 const MAX_LIVE_CHALLENGES = 1024;
@@ -49,14 +60,16 @@ const encoder = new TextEncoder();
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Screen IDs from a roster `cs` field ("2,1,3"; "" means none). Returns null
- * when the value is missing or malformed, so callers can reject it. */
-export function screenIds(cs: unknown): number[] | null {
-  if (cs === "") return [];
-  if (typeof cs !== "string" || !/^\d{1,5}(,\d{1,5}){0,31}$/.test(cs))
-    return null;
-  return cs.split(",").map(Number);
+export { screenIds };
+
+/** Battery percentage from a session form: exactly one whole number 0-100. */
+export function batteryLevel(params: URLSearchParams): number | null {
+  const values = params.getAll("batterylvl");
+  if (values.length !== 1 || !/^\d{1,3}$/.test(values[0])) return null;
+  const level = Number(values[0]);
+  return level <= 100 ? level : null;
 }
+
 function randomHex(bytes: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -264,9 +277,14 @@ function timeSettings(scale: ScaleRow): {
   return zoneTriplet(scale.time_zone);
 }
 
-function ageFromDOB(value: string): number {
+function birthTime(value: string): number {
   const born = Date.parse(`${value}T00:00:00Z`);
   if (!Number.isFinite(born)) throw new Error("Invalid birth date");
+  return born;
+}
+
+function ageFromDOB(value: string): number {
+  const born = birthTime(value);
   const today = new Date();
   const midnight = Date.UTC(
     today.getUTCFullYear(),
@@ -276,21 +294,32 @@ function ageFromDOB(value: string): number {
   return Math.round(((midnight - born) / 86400000 / 365.2425) * 10) / 10;
 }
 
-/** Overlay explicit local edits while preserving people skipped at import.
+type RosterEntry = {
+  /** Roster entry with the screen list (`cs`) the scale gets by default. */
+  entry: Record<string, any>;
+  /** Local user behind the entry; null for a seed person never imported. */
+  userId: number | null;
+  /** The person's stored screen choice for this scale, if any. */
+  screens: unknown;
+};
+
+/** The people a scale receives, before their screen choices are applied.
+ * Overlays explicit local edits while preserving people skipped at import.
  * The vendor wire uses metres for ht; the UI/database use centimetres. */
-export async function roster(
+async function rosterEntries(
   env: ScaleEnv,
   scale: ScaleRow,
-): Promise<object[]> {
+  backfill: boolean,
+): Promise<RosterEntry[]> {
   if (scaleModel(scale.model)?.localRoster) {
     const { results } = await env.DB.prepare(
-      "SELECT u.* FROM users u JOIN scale_users su ON su.user_id=u.id WHERE su.scale_id=? AND u.active=1 ORDER BY su.rank,u.id",
+      "SELECT u.*,su.screens AS membership_screens FROM users u JOIN scale_users su ON su.user_id=u.id WHERE su.scale_id=? AND u.active=1 ORDER BY su.rank,u.id",
     )
       .bind(scale.id)
       .all<Record<string, any>>();
     if (!results.length || results.length > 8)
       throw new Error("Choose one to eight users for this scale");
-    await backfillRecognitionWeights(env.DB, results);
+    if (backfill) await backfillRecognitionWeights(env.DB, results);
     return results.map((u) => {
       const age = u.birth_date ? ageFromDOB(u.birth_date) : u.age_years;
       const composition =
@@ -300,7 +329,7 @@ export async function roster(
         u.height_cm <= 249 &&
         u.reference_weight_kg >= 29 &&
         u.reference_weight_kg <= 270;
-      return {
+      const entry = {
         id: u.id,
         sn: u.short_name.toUpperCase(),
         fn:
@@ -316,8 +345,9 @@ export async function roster(
         cr: u.reference_weight_at ?? u.created_at,
         att: 0,
         // Body+ has weight/composition screens, but no heart-rate sensor.
-        cs: composition ? (scale.model === "WBS05" ? "2,1" : "2,1,3") : "2",
+        cs: composition ? (isBodyPlus(scale.model) ? "2,1" : "2,1,3") : "2",
       };
+      return { entry, userId: u.id, screens: u.membership_screens };
     });
   }
   if (!scale.roster_snapshot) throw new Error("Roster baseline missing");
@@ -331,34 +361,112 @@ export async function roster(
   )
     throw new Error("Invalid roster baseline");
   const { results } = await env.DB.prepare(
-    "SELECT u.*,su.scale_id AS membership FROM users u LEFT JOIN scale_users su ON su.user_id=u.id AND su.scale_id=?",
+    "SELECT u.*,su.scale_id AS membership,su.rank AS membership_rank,su.screens AS membership_screens FROM users u LEFT JOIN scale_users su ON su.user_id=u.id AND su.scale_id=?",
   )
     .bind(scale.id)
     .all<Record<string, any>>();
   const byId = new Map(results.map((u) => [u.id, u]));
-  await backfillRecognitionWeights(env.DB, results);
-  const users = baseline.flatMap((entry) => {
-    const user = byId.get(entry.id);
-    if (!user) return [entry]; // Not imported locally: keep the scale's person.
-    if (!user.active || !user.membership) return [];
-    return [
-      {
-        ...entry,
-        id: user.id,
-        sn: user.short_name,
-        fn: user.name,
-        ht: user.height_cm / 100,
-        agt: user.birth_date ? ageFromDOB(user.birth_date) : user.age_years,
-        sx: user.sex,
-        wt: user.reference_weight_kg,
-        ...(user.reference_weight_at !== null
-          ? { cr: user.reference_weight_at }
-          : {}),
-      },
-    ];
+  if (backfill) await backfillRecognitionWeights(env.DB, results);
+  const overlay = (
+    entry: Record<string, any>,
+    user: Record<string, any>,
+  ): RosterEntry => ({
+    entry: {
+      ...entry,
+      id: user.id,
+      sn: user.short_name,
+      fn: user.name,
+      ht: user.height_cm / 100,
+      agt: user.birth_date ? ageFromDOB(user.birth_date) : user.age_years,
+      sx: user.sex,
+      wt: user.reference_weight_kg,
+      ...(user.reference_weight_at !== null
+        ? { cr: user.reference_weight_at }
+        : {}),
+      // Birth date in Unix seconds. A WBS04 reports vascular age 0 without it,
+      // and it rebuilds every person from the roster it receives.
+      ...(user.birth_date && SENDS_BIRTH_DATE.has(scale.model)
+        ? { bd: Math.floor(birthTime(user.birth_date) / 1000) }
+        : {}),
+    },
+    userId: user.id,
+    screens: user.membership_screens,
   });
+  const users = baseline.flatMap((entry): RosterEntry[] => {
+    const user = byId.get(entry.id);
+    // Not imported locally: keep the scale's person.
+    if (!user) return [{ entry, userId: null, screens: null }];
+    if (!user.active || !user.membership) return [];
+    return [overlay(entry, user)];
+  });
+  if (APPENDS_LOCAL_USERS.has(scale.model)) {
+    // A scale that never had a Withings roster (or not enough people on it)
+    // also receives local users chosen for it. They use the same entry shape
+    // as an edited seed; a WBS06 accepted and attributed an edited seed on
+    // hardware (issue #22). Seed people keep their slots and order.
+    const listed = new Set(baseline.map((entry) => entry.id));
+    const added = results
+      .filter((u) => u.active && u.membership && !listed.has(u.id))
+      .sort((a, b) => a.membership_rank - b.membership_rank || a.id - b.id);
+    const template = {
+      // Withings seeds Body Cardio people with fm 131 (3 plus bit 7); the
+      // WBS04 firmware ignores `ft`.
+      fm: scale.model === "WBS04" ? 131 : 3,
+      att: 0,
+      ft: [],
+      cs: typeof baseline[0]?.cs === "string" ? baseline[0].cs : "2",
+    };
+    for (const user of added)
+      users.push(
+        overlay({ ...template, cr: user.reference_weight_at ?? user.created_at }, user),
+      );
+    if (users.length > 8)
+      throw new Error("A scale can have at most eight users");
+  }
   if (!users.length) throw new Error("An empty roster has not been qualified");
   return users;
+}
+
+/** The roster a scale receives, with each person's screen choice applied. */
+export async function roster(
+  env: ScaleEnv,
+  scale: ScaleRow,
+): Promise<object[]> {
+  const offer = scaleModel(scale.model)?.screens;
+  return (await rosterEntries(env, scale, true)).map(({ entry, screens }) =>
+    !offer || screens === null || screens === undefined
+      ? entry
+      : { ...entry, cs: shownScreens(entry.cs, screens, offer) },
+  );
+}
+
+/** Per local user, the screens they can choose on this scale. Empty when the
+ * model does not offer the choice or the scale has no roster to send yet. */
+export async function screenChoices(
+  env: ScaleEnv,
+  scale: ScaleRow,
+): Promise<
+  Map<number, { base: unknown; offer: readonly number[]; choice: ScreenChoice }>
+> {
+  const choices = new Map<
+    number,
+    { base: unknown; offer: readonly number[]; choice: ScreenChoice }
+  >();
+  const offer = scaleModel(scale.model)?.screens;
+  if (!offer) return choices;
+  let entries: RosterEntry[];
+  try {
+    entries = await rosterEntries(env, scale, false);
+  } catch {
+    return choices;
+  }
+  for (const { entry, userId, screens } of entries) {
+    const choice =
+      userId === null ? null : screenChoice(entry.cs, screens, offer);
+    if (userId !== null && choice)
+      choices.set(userId, { base: entry.cs, offer, choice });
+  }
+  return choices;
 }
 
 async function authenticationFailure(
@@ -539,6 +647,14 @@ async function newSession(
       `UPDATE scales SET last_session_at=? WHERE id=? AND ${present}`,
     ).bind(timestamp, scale.id, token),
   ];
+  const battery = batteryLevel(params);
+  if (battery !== null) {
+    statements.push(
+      env.DB.prepare(
+        `UPDATE scales SET battery_level=? WHERE id=? AND ${present}`,
+      ).bind(battery, scale.id, token),
+    );
+  }
   const reportedVersion = sessionFirmware(params, scale.model);
   if (reportedVersion !== null) {
     statements.push(
@@ -657,7 +773,7 @@ async function fixture(
     // preserves imported screen selections; local rosters supply their own.
     if (endpoint === "weather") {
       await audit(env.DB, scale.id, endpoint, "suppressed").run();
-      return json({ status: 0, body: scale.model === "WBS05" ? { series: [] } : {} });
+      return json({ status: 0, body: isBodyPlus(scale.model) ? { series: [] } : {} });
     }
     let body: object = endpoint === "summary" ? [] : {};
     if (endpoint === "screen") {

@@ -43,6 +43,20 @@ export const METRICS = [
   },
 ] as const;
 export type Metric = (typeof METRICS)[number];
+// A WBS04 sends vascular age 0 when it cannot work one out (for example
+// without a birth date). Stored measures keep it; it is not shown as an age.
+const ZERO_MEANS_NONE = [155];
+const HAS_VALUE_SQL = `NOT (json_extract(m.value,'$.type') IN (${ZERO_MEANS_NONE.join(",")}) AND json_extract(m.value,'$.value')=0)`;
+export function hasValue(measure: { type: number; value: number }): boolean {
+  return !(ZERO_MEANS_NONE.includes(measure.type) && measure.value === 0);
+}
+/** SQL condition on readings `r` that holds a value for this metric; type 1
+ * also matches the original weight columns. Bind the metric for other types. */
+export function readingHasMetricSql(metric: number): string {
+  return metric === 1
+    ? "r.weight_value IS NOT NULL"
+    : `EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=? AND ${HAS_VALUE_SQL})`;
+}
 export type Measure = {
   type: number;
   value: number;
@@ -140,7 +154,9 @@ export function namedMetrics(row: Record<string, any>): Record<string, number> {
   const measures = storedMeasures(row);
   return Object.fromEntries(
     METRICS.flatMap((metric) => {
-      const found = measures.filter((m) => m.type === metric.type);
+      const found = measures.filter(
+        (m) => m.type === metric.type && hasValue(m),
+      );
       if (metric.type === 1 && !found.length && row.weight_value != null)
         return [
           [
@@ -162,8 +178,9 @@ export async function observedMetrics(
 ): Promise<Metric[]> {
   const result = await db
     .prepare(
-      "SELECT DISTINCT json_extract(m.value,'$.type') AS type FROM readings r, json_each(r.measures_json) m" +
-        (userId === undefined ? "" : " WHERE r.user_id=?"),
+      "SELECT DISTINCT json_extract(m.value,'$.type') AS type FROM readings r, json_each(r.measures_json) m WHERE " +
+        HAS_VALUE_SQL +
+        (userId === undefined ? "" : " AND r.user_id=?"),
     )
     .bind(...(userId === undefined ? [] : [userId]))
     .all<{ type: number }>();

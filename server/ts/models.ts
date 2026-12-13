@@ -30,6 +30,13 @@ export interface ScaleModel {
   classicGates: boolean;
   /** Build the roster from selected household users, without vendor import. */
   localRoster: boolean;
+  /** Built-in rechargeable battery (charge) rather than replaceable cells. */
+  rechargeable: boolean;
+  /** Screens people can reorder, hide and add, after the fixed weight
+   * screen; null turns the choice off. Needs a screen list that reaches the
+   * scale from the roster alone; set only for models where a changed list
+   * was confirmed on hardware. Hidden screens are offered in this order. */
+  screens: readonly number[] | null;
 }
 
 export const SCALE_MODELS: Record<string, ScaleModel> = {
@@ -48,6 +55,8 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    rechargeable: false,
+    screens: null,
   },
   WBS13: {
     transport: "ble",
@@ -64,6 +73,8 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    rechargeable: false,
+    screens: null,
   },
   WBS04: {
     transport: "ble",
@@ -80,6 +91,11 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    rechargeable: true,
+    // The screens the Withings app offers a Body Cardio: heart rate, pulse wave
+    // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
+    // vascular age.
+    screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
   },
   WBS05: {
     transport: "ble",
@@ -96,6 +112,32 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    rechargeable: false,
+    screens: null,
+  },
+  WBS05S: {
+    // Later Body+ hardware (bootloader 8), own container, same "Body+"
+    // advertised name as WBS05. v100 adds a WPP owner-write (command 0x170): the
+    // injected handler writes the host into DBLIB item 2, which the stock URL
+    // builder already reads, so the server is set over BLE (no DNS redirect) and
+    // ownerFirmware enables server write for v100. It mirrors owner_firmware=(100,)
+    // in the Python bridge's registry.py. Owner writes need the scale's setup mode.
+    transport: "ble",
+    hash: "sha256",
+    hashParam: { name: "hashmethod", value: "sha256" },
+    hashLength: 64,
+    label: "Body+ (WBS05S)",
+    fullLabel: "Body+ (WBS05S)",
+    namePattern: "^Body\\+$",
+    exportFormat: "YOW-BLE-device-v1",
+    bootloader: 8,
+    enrolledFirmware: [171, 100],
+    ownerFirmware: [100],
+    hostnameLimit: 48,
+    classicGates: false,
+    localRoster: true,
+    rechargeable: false,
+    screens: null,
   },
   WBS03: {
     transport: "classic",
@@ -112,6 +154,8 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    rechargeable: false,
+    screens: null,
   },
   WBS02: {
     transport: "classic",
@@ -128,8 +172,16 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    rechargeable: false,
+    screens: null,
   },
 };
+
+/** Body+ (WBS05) and its later WBS05S revision are one product: weight and
+ * composition screens, no heart-rate sensor, the same vendor defaults. */
+export function isBodyPlus(model: string | null | undefined): boolean {
+  return model === "WBS05" || model === "WBS05S";
+}
 
 export function scaleModel(model: string | null | undefined): ScaleModel | null {
   return model != null && Object.hasOwn(SCALE_MODELS, model) ? SCALE_MODELS[model] : null;

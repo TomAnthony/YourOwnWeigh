@@ -2,10 +2,14 @@
 import {
   metricValue,
   namedMetrics,
+  readingHasMetricSql,
   observedMetrics,
   storedMeasures,
 } from "./metrics.ts";
-import { refreshRecognitionWeight } from "./recognition.ts";
+import {
+  readingCandidateIds,
+  refreshRecognitionWeight,
+} from "./recognition.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
 import {
   firmwareObservation,
@@ -17,8 +21,23 @@ import {
   settingsWorkspace,
   syncPage,
 } from "./integrated_ui.ts";
-import { scaleModel } from "./models.ts";
-import { handleScaleRequest, zoneTriplet, roster, screenIds } from "./scale_api.ts";
+import {
+  isLanguagePreference,
+  resolveLanguage,
+  translateMessage,
+  translator,
+  type MessageKey,
+} from "./i18n.ts";
+import { isBodyPlus, scaleModel } from "./models.ts";
+import {
+  APPENDS_LOCAL_USERS,
+  handleScaleRequest,
+  zoneTriplet,
+  roster,
+  screenChoices,
+  screenIds,
+} from "./scale_api.ts";
+import { chosenScreens, type ScreenChoice } from "./screens.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -741,6 +760,13 @@ function captureSettings(
   };
 }
 
+function snapshotIds(snapshot: string | null): number[] {
+  if (!snapshot) return [];
+  const entries = parseJson(snapshot);
+  return Array.isArray(entries)
+    ? entries.map((entry: Row) => Number(entry?.id))
+    : [];
+}
 async function updateMemberships(
   db: D1Database,
   userId: number,
@@ -760,6 +786,32 @@ async function updateMemberships(
     );
     if ((count?.count ?? 0) >= 8)
       throw new Error("A scale can have at most eight users");
+    // WBS04/WBS06 also keep seed people that were never imported locally, and
+    // their roster cannot exceed eight people in total (see roster()).
+    const scale = await one<{ model: string; roster_snapshot: string | null }>(
+      db,
+      "SELECT model,roster_snapshot FROM scales WHERE id=?",
+      id,
+    );
+    if (scale && APPENDS_LOCAL_USERS.has(scale.model) && scale.roster_snapshot) {
+      const seed = parseJson(scale.roster_snapshot);
+      // A seed with this user's own ID is overlaid, not kept beside them.
+      const ids = Array.isArray(seed)
+        ? seed.map((u: Row) => u.id).filter((id: number) => id !== userId)
+        : [];
+      const known = ids.length
+        ? await rows<{ id: number }>(
+            db,
+            `SELECT id FROM users WHERE id IN (${ids.map(() => "?").join(",")})`,
+            ...ids,
+          )
+        : [];
+      const kept = ids.length - known.length;
+      if ((count?.count ?? 0) + kept >= 8)
+        throw new Error(
+          `This scale already keeps ${kept} Withings ${kept === 1 ? "person" : "people"} not imported here; a scale can have at most eight users`,
+        );
+    }
   }
   const current = await rows<{ scale_id: number }>(
     db,
@@ -784,6 +836,40 @@ async function updateMemberships(
           )
           .bind(id, userId, id),
       );
+  return statements;
+}
+/** Statements storing the screen choices submitted with the user form, for
+ * the scales the person stays on. */
+async function screenChoiceUpdates(
+  db: D1Database,
+  userId: number,
+  form: FormData,
+  scales: number[],
+): Promise<D1PreparedStatement[]> {
+  const statements: D1PreparedStatement[] = [];
+  for (const scaleId of new Set(form.getAll("screens_scale").map(Number))) {
+    if (!scales.includes(scaleId)) continue;
+    const scale = await one(db, "SELECT * FROM scales WHERE id=?", scaleId);
+    const current =
+      scale && (await screenChoices({ DB: db }, scale as any)).get(userId);
+    // The form was built from a list that is gone by now.
+    if (!current) throw new Error("Invalid screen selection");
+    statements.push(
+      db
+        .prepare(
+          "UPDATE scale_users SET screens=? WHERE scale_id=? AND user_id=?",
+        )
+        .bind(
+          chosenScreens(
+            current.base,
+            form.getAll(`screens_${scaleId}`).map(Number),
+            current.offer,
+          ),
+          scaleId,
+          userId,
+        ),
+    );
+  }
   return statements;
 }
 function parsedUser(form: FormData): {
@@ -1276,7 +1362,7 @@ async function enrollDevice(
       zone,
       // Body+ defaults observed in its stock v1651 vendor session: ordinary
       // features, Celsius and kilograms. No prior owner's roster is imported.
-      ...(record.model === "WBS05" ? [3, 11, 1] : [0, 0, 0]),
+      ...(isBodyPlus(record.model) ? [3, 11, 1] : [0, 0, 0]),
     );
   const saved = (await one(
     db,
@@ -1292,13 +1378,14 @@ async function enrollDevice(
   ).run();
   return saved;
 }
-async function queueRosterEdits(db: D1Database, userId: number) {
+async function queueRosterEdits(db: D1Database) {
   for (const scale of await rows(
     db,
     "SELECT * FROM scales WHERE model IN ('WBS06','WBS04') AND settings_ready=1 AND roster_snapshot IS NOT NULL",
   )) {
-    const baseline = JSON.parse(scale.roster_snapshot);
-    if (!baseline.some((u: Row) => u.id === userId)) continue;
+    // Both models also carry local users outside their seed roster, so any
+    // user change (added, edited, moved off this scale) may alter what they
+    // receive.
     try {
       await roster({ DB: db }, scale as any);
       await run(db, "UPDATE scales SET roster_enabled=1 WHERE id=?", scale.id);
@@ -1604,8 +1691,21 @@ export async function handleApp(
     }
   }
   const notice = (url.searchParams.get("notice") ?? "").slice(0, 250);
+  const storedLanguage = await setting(db, "display_language");
+  const languagePreference = isLanguagePreference(storedLanguage)
+    ? storedLanguage
+    : "auto";
+  const language = resolveLanguage(
+    languagePreference,
+    request.headers.get("Accept-Language"),
+  );
+  const t = translator(language);
   const page = (title: string, body: string, active = "") =>
-    html(layout(title, body, csrf, loggedIn, notice, active), 200, cookie);
+    html(
+      layout(title, body, csrf, loggedIn, notice, active, language),
+      200,
+      cookie,
+    );
   const go = (location: string, message = "") =>
     redirect(location, message, cookie);
   if (path.startsWith("/api/backup/")) {
@@ -1632,18 +1732,24 @@ export async function handleApp(
           await file.text(),
           browser.token_hash,
         );
+        const T = (key: MessageKey) => escapeHtml(t(key));
+        const section = (name: string) => {
+          const key = `backup.section.${name}` as MessageKey;
+          const label = t(key);
+          return label === key ? name.replaceAll("_", " ") : label;
+        };
         return page(
-          "Review Backup Import",
-          `<section><h1>Review Backup Import</h1><dl>${Object.entries(
+          t("backup.reviewTitle"),
+          `<section><h1>${T("backup.reviewTitle")}</h1><dl>${Object.entries(
             staged.counts,
           )
             .map(
               ([name, count]) =>
-                `<dt>${escapeHtml(name.replaceAll("_", " "))}</dt><dd>${count}</dd>`,
+                `<dt>${escapeHtml(section(name))}</dt><dd>${count}</dd>`,
             )
             .join(
               "",
-            )}</dl><form action="/api/backup/commit" method="post"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="import_id" value="${staged.id}"><input type="hidden" name="digest" value="${staged.digest}"><label><input type="radio" name="mode" value="merge" checked> Add Missing Data (Keep Existing Edits)</label><label><input type="radio" name="mode" value="replace"> Replace Household Data</label><p>Replacement removes current users, readings and devices. <a href="/api/backup/export">Export Current Data First</a>.</p>${staged.hasAccess ? '<label><input type="checkbox" name="restore_access" value="1"> Restore Access Settings (Use The Backup’s Passwords And Sign Out)</label>' : ""}<label><input type="checkbox" name="confirmed" value="1" required> I Have Reviewed This Import</label><div class="dialog-actions"><button>Import Backup</button><a href="/settings">Cancel</a></div></form></section>`,
+            )}</dl><form action="/api/backup/commit" method="post"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="import_id" value="${staged.id}"><input type="hidden" name="digest" value="${staged.digest}"><label><input type="radio" name="mode" value="merge" checked> ${T("backup.merge")}</label><label><input type="radio" name="mode" value="replace"> ${T("backup.replace")}</label><p>${T("backup.replaceHint")} <a href="/api/backup/export">${T("backup.exportFirst")}</a>.</p>${staged.hasAccess ? `<label><input type="checkbox" name="restore_access" value="1"> ${T("backup.restoreAccess")}</label>` : ""}<label><input type="checkbox" name="confirmed" value="1" required> ${T("backup.confirmed")}</label><div class="dialog-actions"><button>${T("backup.importButton")}</button><a href="/settings">${T("common.cancel")}</a></div></form></section>`,
           "/settings",
         );
       }
@@ -1673,8 +1779,8 @@ export async function handleApp(
       }
     } catch (error) {
       return page(
-        "Import Not Completed",
-        `<section><h1>Import Not Completed</h1><p>${escapeHtml(safeError(error))}</p><a href="/settings">Back To Settings</a></section>`,
+        t("backup.failedTitle"),
+        `<section><h1>${escapeHtml(t("backup.failedTitle"))}</h1><p>${escapeHtml(translateMessage(safeError(error), language))}</p><a href="/settings">${escapeHtml(t("backup.backToSettings"))}</a></section>`,
         "/settings",
       );
     }
@@ -1701,13 +1807,15 @@ export async function handleApp(
   if (!adminConfigured) {
     if (path !== "/setup") return go("/setup");
     return page(
-      "First-Run Setup",
-      setupPage(csrf, !!env.YOW_BOOTSTRAP_TOKEN, browser.is_admin === 2),
+      t("setup.pageTitle"),
+      setupPage(csrf, !!env.YOW_BOOTSTRAP_TOKEN, browser.is_admin === 2, t),
     );
   }
   if (path === "/setup") return go("/login");
   if (path === "/login")
-    return loggedIn ? go("/") : page("Sign In", loginPage(csrf));
+    return loggedIn
+      ? go("/")
+      : page(t("auth.signIn"), loginPage(csrf, t));
   if (!loggedIn) return go("/login");
   if (path === "/") {
     const users = await rows(
@@ -1728,15 +1836,23 @@ export async function handleApp(
         readings: await rows(
           db,
           `SELECT r.*,s.label AS scale_label FROM readings r JOIN scales s ON s.id=r.scale_id
-      WHERE r.user_id=? AND ${metric === 1 ? "r.weight_value IS NOT NULL" : "EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=?)"} ORDER BY ${readingOrder} LIMIT 5`,
+      WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder} LIMIT 5`,
           user.id,
           ...(metric === 1 ? [] : [metric]),
         ),
       });
     }
     return page(
-      "Dashboard",
-      dashboardPage(cards, (await setting(db, "display_weight_unit")) ?? "kg"),
+      t("nav.dashboard"),
+      dashboardPage(
+        cards,
+        (await setting(db, "display_weight_unit")) ?? "kg",
+        await rows(
+          db,
+          "SELECT label,model,battery_level,last_session_at FROM scales ORDER BY label,id",
+        ),
+        language,
+      ),
       "/",
     );
   }
@@ -1754,12 +1870,12 @@ export async function handleApp(
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
       h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
-      WHERE ${metric === 1 ? "r.weight_value IS NOT NULL" : "EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=?)"}
+      WHERE ${readingHasMetricSql(metric)}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
     );
     return page(
-      "Readings",
+      t("nav.readings"),
       readingsPage(
         readings,
         users,
@@ -1767,6 +1883,7 @@ export async function handleApp(
         csrf,
         metrics,
         metric,
+        language,
       ),
       "/readings",
     );
@@ -1785,24 +1902,29 @@ export async function handleApp(
       `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
       FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
-      WHERE r.user_id=? AND ${metric === 1 ? "r.weight_value IS NOT NULL" : "EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type')=?)"} ORDER BY ${readingOrder}`,
+      WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder}`,
       id,
       ...(metric === 1 ? [] : [metric]),
     );
     return page(
-      `${user.name} Readings`,
+      t("userReadings.title", { name: String(user.name) }),
       userReadingsPage(
         user,
         readings,
         (await setting(db, "display_weight_unit")) ?? "kg",
         metrics,
         metric,
+        language,
       ),
       "/readings",
     );
   }
   if (path === "/firmware") {
-    return page("Firmware Bridge", firmwareWorkspace(csrf), "/firmware");
+    return page(
+      t("nav.firmware"),
+      firmwareWorkspace(csrf, language),
+      "/firmware",
+    );
   }
   if (path === "/scales" || /^\/scales\/\d+$/.test(path)) {
     const scales = await rows(db, "SELECT * FROM scales ORDER BY label,id");
@@ -1827,7 +1949,11 @@ export async function handleApp(
           scale.id,
         )
       ).map((r) => r.user_id);
-    return page("Scales", scalesWorkspace(scales, csrf, localUsers), "/scales");
+    return page(
+      t("nav.scales"),
+      scalesWorkspace(scales, csrf, localUsers, language),
+      "/scales",
+    );
   }
   if (path === "/users" || /^\/users\/\d+$/.test(path)) {
     const users = await rows(
@@ -1914,8 +2040,18 @@ export async function handleApp(
       }
     }
     const importScaleId = Number(url.searchParams.get("import_scale"));
+    const screens = new Map<number, Map<number, ScreenChoice>>();
+    for (const scale of scales)
+      for (const [userId, { choice }] of await screenChoices(
+        { DB: db },
+        scale as any,
+      ))
+        screens.set(
+          userId,
+          (screens.get(userId) ?? new Map()).set(scale.id, choice),
+        );
     return page(
-      "Users",
+      t("nav.users"),
       usersPage(
         users,
         scales,
@@ -1926,28 +2062,33 @@ export async function handleApp(
         scales.some((scale) => scale.id === importScaleId)
           ? importScaleId
           : undefined,
+        language,
+        screens,
       ),
       "/users",
     );
   }
   if (path === "/sync")
     return page(
-      "Sync",
+      t("nav.sync"),
       syncPage(
         url.origin,
         await rows(db, "SELECT * FROM users WHERE active=1 ORDER BY name"),
+        language,
       ),
       "/sync",
     );
   if (path === "/preferences" || path === "/settings") {
     const mode = await setting(db, "sync_password_mode");
     return page(
-      "Settings",
+      t("nav.settings"),
       settingsWorkspace(
         csrf,
         (await setting(db, "display_weight_unit")) ?? "kg",
         mode === "separate" ||
           (mode === null && !!(await setting(db, "api_password"))),
+        languagePreference,
+        language,
       ),
       "/settings",
     );
@@ -2138,8 +2279,16 @@ async function browserPost(
       const unit = formText(form, "weight_unit");
       if (!["kg", "lb", "st"].includes(unit))
         throw new Error("Invalid display unit");
-      await db.batch([saveSetting(db, "display_weight_unit", unit)]);
-      return go("/settings", "Display weight unit saved");
+      const preference =
+        formText(form, "language") ||
+        ((await setting(db, "display_language")) ?? "auto");
+      if (!isLanguagePreference(preference))
+        throw new Error("Invalid display language");
+      await db.batch([
+        saveSetting(db, "display_weight_unit", unit),
+        saveSetting(db, "display_language", preference),
+      ]);
+      return go("/settings", "Display settings saved");
     }
     if (path === "/scales") {
       const label = formText(form, "label").trim();
@@ -2289,14 +2438,25 @@ async function browserPost(
           );
           if (available.length !== ids.length)
             throw new Error("Choose active household users");
+          // The list is rebuilt in the submitted order; people who stay on
+          // the scale keep their screen choice.
+          const kept = new Map(
+            (
+              await rows<{ user_id: number; screens: string | null }>(
+                db,
+                "SELECT user_id,screens FROM scale_users WHERE scale_id=?",
+                id,
+              )
+            ).map((item) => [item.user_id, item.screens]),
+          );
           await db.batch([
             db.prepare("DELETE FROM scale_users WHERE scale_id=?").bind(id),
             ...ids.map((user, rank) =>
               db
                 .prepare(
-                  "INSERT INTO scale_users(scale_id,user_id,rank) VALUES(?,?,?)",
+                  "INSERT INTO scale_users(scale_id,user_id,rank,screens) VALUES(?,?,?,?)",
                 )
-                .bind(id, user, rank),
+                .bind(id, user, rank, kept.get(user) ?? null),
             ),
             db
               .prepare(
@@ -2512,10 +2672,21 @@ async function browserPost(
         db,
         "SELECT COALESCE(MAX(id),0)+1 AS id FROM users",
       );
-      const id = Math.max(
+      // Seed people skipped during import keep their Withings IDs on the
+      // scale; a local user with the same ID would replace them in roster().
+      const seeds = new Set(
+        (
+          await rows<{ roster_snapshot: string }>(
+            db,
+            "SELECT roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+          )
+        ).flatMap((scale) => snapshotIds(scale.roster_snapshot)),
+      );
+      let id = Math.max(
         highest?.id ?? 1,
         Number((await setting(db, "next_local_user_id")) ?? "1"),
       );
+      while (seeds.has(id)) id++;
       if (id > 2147483647) throw new Error("No user IDs remain");
       const memberships = await updateMemberships(db, id, user.scales);
       await db.batch([
@@ -2537,6 +2708,7 @@ async function browserPost(
         ...memberships,
         saveSetting(db, "next_local_user_id", String(id + 1)),
       ]);
+      await queueRosterEdits(db);
       return go("/users", `User ${user.name} added as stable scale ID ${id}`);
     }
     const userDelete = /^\/users\/(\d+)\/delete$/.exec(path);
@@ -2622,11 +2794,12 @@ async function browserPost(
           db.prepare("UPDATE users SET active=0 WHERE id=?").bind(id),
           db.prepare("DELETE FROM scale_users WHERE user_id=?").bind(id),
         ]);
-        await queueRosterEdits(db, id);
+        await queueRosterEdits(db);
         return go("/users", "User retired; historical readings remain");
       }
       const user = parsedUser(form);
       const memberships = await updateMemberships(db, id, user.scales);
+      const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
         db
           .prepare(
@@ -2643,8 +2816,9 @@ async function browserPost(
             id,
           ),
         ...memberships,
+        ...screens,
       ]);
-      await queueRosterEdits(db, id);
+      await queueRosterEdits(db);
       return go(
         "/users",
         "User updated; roster edits will be sent to supported scales on their next connection",
@@ -2666,8 +2840,106 @@ async function browserPost(
       ]);
       if (result.meta.changes !== 1)
         throw new Error("Reading is missing or already assigned");
-      await queueRosterEdits(db, userId);
+      await queueRosterEdits(db);
       return go("/readings", "Reading assigned");
+    }
+    const readingNameScaleUser = /^\/readings\/(\d+)\/name-scale-user$/.exec(
+      path,
+    );
+    if (readingNameScaleUser) {
+      const id = Number(readingNameScaleUser[1]);
+      const reading = await one(db, "SELECT * FROM readings WHERE id=?", id);
+      if (!reading) return new Response("Not Found", { status: 404 });
+      if (reading.user_id !== null)
+        throw new Error("Reading is already assigned");
+      const candidates = readingCandidateIds(reading.candidate_ids);
+      const candidateId = formInteger(form, "candidate_id");
+      if (
+        candidateId < 1 ||
+        candidateId > 2147483647 ||
+        !candidates.includes(candidateId)
+      )
+        throw new Error("Choose a scale user from this reading");
+      const existing = await one<{ id: number; name: string; active: number }>(
+        db,
+        "SELECT id,name,active FROM users WHERE id=?",
+        candidateId,
+      );
+      if (existing && !existing.active)
+        throw new Error("Choose a scale user from this reading");
+      const user = existing ? null : parsedUser(form);
+      // Keep every existing membership; naming a scale user from a second
+      // scale's backlog must not remove them from the first scale. Scales
+      // whose stored roster lists this person keep them too: roster() drops
+      // a local user without a membership.
+      const currentMemberships = await rows<{ scale_id: number }>(
+        db,
+        "SELECT scale_id FROM scale_users WHERE user_id=?",
+        candidateId,
+      );
+      const listing = (
+        await rows<{ id: number; roster_snapshot: string }>(
+          db,
+          "SELECT id,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+        )
+      ).filter((scale) =>
+        snapshotIds(scale.roster_snapshot).includes(candidateId),
+      );
+      const memberships = await updateMemberships(db, candidateId, [
+        ...new Set([
+          ...currentMemberships.map((row) => row.scale_id),
+          ...listing.map((scale) => scale.id),
+          reading.scale_id,
+        ]),
+      ]);
+      const assign = (readingId: number) =>
+        db
+          .prepare(
+            "UPDATE readings SET user_id=?,attribution='manual' WHERE id=? AND user_id IS NULL",
+          )
+          .bind(candidateId, readingId);
+      const statements: D1PreparedStatement[] = [];
+      if (user)
+        statements.push(
+          db
+            .prepare(
+              "INSERT INTO users(id,name,short_name,height_cm,age_years,birth_date,sex,reference_weight_kg,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            )
+            .bind(
+              candidateId,
+              user.name,
+              user.short,
+              user.height,
+              user.age,
+              user.dob,
+              user.sex,
+              user.weight,
+              now(),
+            ),
+        );
+      statements.push(...memberships, assign(id));
+      // Other unassigned readings from the same scale user should follow, but
+      // only when the candidate is unambiguous. A reading with several
+      // candidates is deliberately left for explicit per-reading assignment.
+      for (const other of await rows(
+        db,
+        "SELECT id,candidate_ids FROM readings WHERE user_id IS NULL AND id<>? AND scale_id=?",
+        id,
+        reading.scale_id,
+      )) {
+        const otherCandidates = readingCandidateIds(other.candidate_ids);
+        if (otherCandidates.length === 1 && otherCandidates[0] === candidateId)
+          statements.push(assign(other.id));
+      }
+      statements.push(refreshRecognitionWeight(db, candidateId));
+      await db.batch(statements);
+      await queueRosterEdits(db);
+      return go(
+        "/readings",
+        existing
+          ? `Reading assigned to ${existing.name}`
+          : `Scale user ${candidateId} named ${user!.name}`,
+      );
     }
     const readingDelete = /^\/readings\/(\d+)\/delete$/.exec(path);
     if (readingDelete) {

@@ -147,6 +147,12 @@ export class LocalSqlite {
         "utf8",
       ),
     );
+    this.database.exec(
+      readFileSync(
+        join(ROOT, "server/migrations/0012_wbs04_birth_date_roster.sql"),
+        "utf8",
+      ),
+    );
   }
   private upgradeOlderDatabase(): void {
     const columns = (table: string): Set<string> =>
@@ -188,6 +194,20 @@ export class LocalSqlite {
         ),
       );
     }
+    if (!scale.has("battery_level"))
+      this.database.exec(
+        readFileSync(
+          join(ROOT, "server/migrations/0011_battery_level.sql"),
+          "utf8",
+        ),
+      );
+    if (!columns("scale_users").has("screens"))
+      this.database.exec(
+        readFileSync(
+          join(ROOT, "server/migrations/0013_screen_order.sql"),
+          "utf8",
+        ),
+      );
     if (!columns("readings").has("time_quality")) {
       this.database.exec(
         "ALTER TABLE readings ADD COLUMN time_quality TEXT NOT NULL DEFAULT 'trusted'",

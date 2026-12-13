@@ -138,3 +138,56 @@ test(
     }
   },
 );
+
+test("upgrading resends the WBS04 roster once so it carries birth dates", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-birth-date-roster-"));
+  const path = join(dir, "household.db");
+  try {
+    const store = new LocalSqlite(path);
+    const seed = JSON.stringify([{ id: 17, sn: "ALX" }]);
+    for (const [id, model, sent, snapshot] of [
+      [1, "WBS04", 1795000000, seed], // got a roster without bd: resend
+      [2, "WBS04", null, seed], // never got a roster from YOW: leave alone
+      [3, "WBS06", 1795000000, seed], // other model: leave alone
+      [4, "WBS04", 1795000000, "[]"], // nobody left to send: leave alone
+      [5, "WBS04", 1795000000, null], // no baseline: leave alone
+    ] as const)
+      await store
+        .asD1()
+        .prepare(
+          "INSERT INTO scales(id,label,model,mac,secret,settings_ready,roster_enabled,roster_last_sent_at,roster_snapshot) VALUES(?,?,?,?,'0123456789abcdef',1,0,?,?)",
+        )
+        .bind(id, `Scale ${id}`, model, `02000000000${id}`, sent, snapshot)
+        .run();
+    // The first open already ran the migration on an empty table.
+    await store
+      .asD1()
+      .prepare("DELETE FROM settings WHERE key='migration_wbs04_birth_date'")
+      .run();
+    store.close();
+    const reopened = new LocalSqlite(path);
+    const { results } = await reopened
+      .asD1()
+      .prepare("SELECT id,roster_enabled FROM scales ORDER BY id")
+      .all<{ id: number; roster_enabled: number }>();
+    assert.deepEqual(
+      results.map((r) => [r.id, r.roster_enabled]),
+      [[1, 1], [2, 0], [3, 0], [4, 0], [5, 0]],
+    );
+    // Once sent, later restarts don't queue it again.
+    await reopened
+      .asD1()
+      .prepare("UPDATE scales SET roster_enabled=0 WHERE id=1")
+      .run();
+    reopened.close();
+    const again = new LocalSqlite(path);
+    const later = await again
+      .asD1()
+      .prepare("SELECT roster_enabled FROM scales WHERE id=1")
+      .first<{ roster_enabled: number }>();
+    again.close();
+    assert.equal(later?.roster_enabled, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

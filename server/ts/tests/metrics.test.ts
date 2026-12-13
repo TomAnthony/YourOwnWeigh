@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
 import { exportBackup, stageBackup, commitBackup } from "../backup.ts";
-import { METRICS, namedMetrics } from "../metrics.ts";
+import { METRICS, hasValue, namedMetrics } from "../metrics.ts";
 
 // Synthetic identities and sensor values, retaining the observed WBS13 wire shape.
 const MAC = "02:00:00:00:00:13",
@@ -107,11 +107,11 @@ async function harness(model = "WBS13") {
   const device = {
     format: "YOW-BLE-device-v1",
     model,
-    name: model === "WBS05" ? "Body+" : "Body Smart",
+    name: model.startsWith("WBS05") ? "Body+" : "Body Smart",
     mac: MAC,
     session_secret: SECRET,
     hardware_version: 0xffffff,
-    bootloader_version: model === "WBS05" ? 6 : 2,
+    bootloader_version: { WBS05: 6, WBS05S: 8 }[model] ?? 2,
     firmware_version: 100,
     rescue_version: 0xffffff,
     captured_at: Math.floor(Date.now() / 1000),
@@ -332,9 +332,15 @@ test("numeric named metrics preserve legacy weights and omit missing or segmente
   );
 });
 
-test("WBS05 imports local users, serves its display profile and accepts grouped weight/composition readings", async () => {
-  const h = await harness("WBS05");
+// WBS05S is the same Body+ product, so it shares WBS05's server branches. Real
+// WBS05S weigh-ins have synced to a YOW server; the /measure payload below is
+// WBS05's shape, not a captured WBS05S request.
+for (const model of ["WBS05", "WBS05S"]) test(`${model} imports local users, serves its display profile and accepts grouped weight/composition readings`, async () => {
+  const h = await harness(model);
   try {
+    // Enrollment defaults: ordinary features, Celsius and kilograms.
+    const row = (await h.db.prepare("SELECT * FROM scales WHERE id=?").bind(h.scaleId).first<any>())!;
+    assert.deepEqual([row.model, row.feature_mask, row.temp_code, row.weight_code], [model, 3, 11, 1]);
     const page = await (await h.web("/scales")).text();
     assert.match(page, /Users On This Scale/);
     assert.doesNotMatch(page, /Finish Device Import|Import Users From Withings/);
@@ -905,4 +911,22 @@ test("weight-only retries retain the legacy digest; metadata cannot overwrite gr
   } finally {
     h.cleanup();
   }
+});
+
+test("vascular age 0 is no reading, other zero values stay", () => {
+  const row = {
+    weight_value: null,
+    measures_json: JSON.stringify([
+      { type: 91, value: 600, unit: -2 },
+      { type: 155, value: 0, unit: 0 },
+      { type: 170, value: 0, unit: -1 },
+    ]),
+  };
+  assert.deepEqual(namedMetrics(row), {
+    pulse_wave_velocity_mps: 6,
+    visceral_fat_index: 0,
+  });
+  assert.equal(hasValue({ type: 155, value: 0 }), false);
+  assert.equal(hasValue({ type: 155, value: 30 }), true);
+  assert.equal(hasValue({ type: 170, value: 0 }), true);
 });
