@@ -175,6 +175,7 @@ export function syncPage(
 export function settingsWorkspace(
   csrf: string,
   unit: string,
+  measurementUnit: string,
   separate: boolean,
   languagePreference: LanguagePreference = "auto",
   language: Language = "en",
@@ -195,6 +196,12 @@ export function settingsWorkspace(
       ["st", t("settings.unit.st")],
     ],
     unit,
+  )}</select></label><label>${e(t("settings.measurementUnit"))}<select name="measurement_unit">${options(
+    [
+      ["cm", t("settings.unit.cm")],
+      ["ftin", t("settings.unit.ftin")],
+    ],
+    measurementUnit,
   )}</select></label><label>${e(t("settings.language"))}<select name="language">${options(
     [
       ["auto", t("settings.languageAuto")],

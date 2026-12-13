@@ -243,6 +243,7 @@ test("dashboard and settings follow the browser or the saved language", async ()
 
     const saved = await request("/preferences", "en", "POST", {
       weight_unit: "kg",
+      measurement_unit: "cm",
       language: "de",
     });
     assert.equal(saved.status, 303);
@@ -258,12 +259,14 @@ test("dashboard and settings follow the browser or the saved language", async ()
 
     const keepsLanguage = await request("/preferences", "en", "POST", {
       weight_unit: "lb",
+      measurement_unit: "cm",
     });
     assert.equal(keepsLanguage.status, 303);
     assert.match(await (await request("/", "en")).text(), /<html lang="de">/);
 
     const invalid = await request("/preferences", "en", "POST", {
       weight_unit: "kg",
+      measurement_unit: "cm",
       language: "fr",
     });
     assert.equal(

@@ -872,7 +872,10 @@ async function screenChoiceUpdates(
   }
   return statements;
 }
-function parsedUser(form: FormData): {
+function parsedUser(
+  form: FormData,
+  measurementUnit = "cm",
+): {
   name: string;
   short: string;
   height: number;
@@ -884,7 +887,14 @@ function parsedUser(form: FormData): {
 } {
   const name = formText(form, "name").trim();
   const short = formText(form, "short_name").trim().toUpperCase();
-  const height = Math.round(formNumber(form, "height_cm"));
+  // Height is always stored in centimetres; feet/inches is only a display unit.
+  const height =
+    measurementUnit === "ftin"
+      ? Math.round(
+          (formNumber(form, "height_ft") * 12 + formNumber(form, "height_in")) *
+            2.54,
+        )
+      : Math.round(formNumber(form, "height_cm"));
   const dob = formText(form, "birth_date") || null;
   const age = dob ? dateAge(dob) : formNumber(form, "age_years");
   const sex = formInteger(form, "sex");
@@ -894,6 +904,7 @@ function parsedUser(form: FormData): {
     !name ||
     name.length > 100 ||
     !SHORT.test(short) ||
+    !Number.isFinite(height) ||
     height < 80 ||
     height > 250 ||
     age < 1 ||
@@ -1891,6 +1902,7 @@ export async function handleApp(
         readings,
         users,
         (await setting(db, "display_weight_unit")) ?? "kg",
+        (await setting(db, "display_measurement_unit")) ?? "cm",
         csrf,
         metrics,
         metric,
@@ -2068,6 +2080,7 @@ export async function handleApp(
         scales,
         memberships,
         csrf,
+        (await setting(db, "display_measurement_unit")) ?? "cm",
         preview,
         env.captureWithings ? "verified-tls" : undefined,
         scales.some((scale) => scale.id === importScaleId)
@@ -2096,6 +2109,7 @@ export async function handleApp(
       settingsWorkspace(
         csrf,
         (await setting(db, "display_weight_unit")) ?? "kg",
+        (await setting(db, "display_measurement_unit")) ?? "cm",
         mode === "separate" ||
           (mode === null && !!(await setting(db, "api_password"))),
         languagePreference,
@@ -2290,6 +2304,9 @@ async function browserPost(
       const unit = formText(form, "weight_unit");
       if (!["kg", "lb", "st"].includes(unit))
         throw new Error("Invalid display unit");
+      const measurementUnit = formText(form, "measurement_unit");
+      if (!["cm", "ftin"].includes(measurementUnit))
+        throw new Error("Invalid measurement unit");
       const preference =
         formText(form, "language") ||
         ((await setting(db, "display_language")) ?? "auto");
@@ -2297,6 +2314,7 @@ async function browserPost(
         throw new Error("Invalid display language");
       await db.batch([
         saveSetting(db, "display_weight_unit", unit),
+        saveSetting(db, "display_measurement_unit", measurementUnit),
         saveSetting(db, "display_language", preference),
       ]);
       return go("/settings", "Display settings saved");
@@ -2678,7 +2696,10 @@ async function browserPost(
     }
 
     if (path === "/users") {
-      const user = parsedUser(form);
+      const user = parsedUser(
+        form,
+        (await setting(db, "display_measurement_unit")) ?? "cm",
+      );
       const highest = await one<{ id: number }>(
         db,
         "SELECT COALESCE(MAX(id),0)+1 AS id FROM users",
@@ -2808,7 +2829,10 @@ async function browserPost(
         await queueRosterEdits(db);
         return go("/users", "User retired; historical readings remain");
       }
-      const user = parsedUser(form);
+      const user = parsedUser(
+        form,
+        (await setting(db, "display_measurement_unit")) ?? "cm",
+      );
       const memberships = await updateMemberships(db, id, user.scales);
       const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
@@ -2878,7 +2902,12 @@ async function browserPost(
       );
       if (existing && !existing.active)
         throw new Error("Choose a scale user from this reading");
-      const user = existing ? null : parsedUser(form);
+      const user = existing
+        ? null
+        : parsedUser(
+            form,
+            (await setting(db, "display_measurement_unit")) ?? "cm",
+          );
       // Keep every existing membership; naming a scale user from a second
       // scale's backlog must not remove them from the first scale. Scales
       // whose stored roster lists a new person keep them too: roster() drops
