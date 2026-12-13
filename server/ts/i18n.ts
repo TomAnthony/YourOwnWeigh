@@ -102,6 +102,11 @@ const en = {
   "readings.chooseUser": "Choose User",
   "readings.assign": "Assign",
   "readings.confirmDelete": "Delete this unassigned reading permanently?",
+  "readings.scaleId": "Scale ID",
+  "readings.nameScaleUser": "Name Scale User",
+  "readings.nameScaleUserIntro":
+    "Create a user for a person this scale already knows. Their later readings are then assigned automatically. Scale ID:",
+  "readings.saveAndAssign": "Save And Assign",
   "userReadings.back": "← Dashboard",
   "userReadings.title": "{name} Readings",
   "userReadings.attribution": "Attribution",
@@ -419,6 +424,10 @@ const en = {
   "msg.probeIdentityDoesNotMatchThe":
     "Probe identity does not match the registered scale",
   "msg.readingAssigned": "Reading assigned",
+  "msg.readingAssignedToName": "Reading assigned to {name}",
+  "msg.readingIsAlreadyAssigned": "Reading is already assigned",
+  "msg.chooseAScaleUserFromThisReading": "Choose a scale user from this reading",
+  "msg.scaleUserIdNamedName": "Scale user {id} named {name}",
   "msg.readingCandidateListIsMalformed": "Reading candidate list is malformed",
   "msg.readingIsMissingOrAlreadyAssigned":
     "Reading is missing or already assigned",
@@ -824,6 +833,11 @@ const de: Record<MessageKey, string> = {
   "readings.assign": "Zuordnen",
   "readings.confirmDelete":
     "Diese nicht zugeordnete Messung endgültig löschen?",
+  "readings.scaleId": "Waagen-ID",
+  "readings.nameScaleUser": "Person anlegen",
+  "readings.nameScaleUserIntro":
+    "Lege eine Person an, die diese Waage schon kennt. Ihre späteren Messungen werden dann automatisch zugeordnet. Waagen-ID:",
+  "readings.saveAndAssign": "Speichern und zuordnen",
   "userReadings.back": "← Dashboard",
   "userReadings.title": "Messungen von {name}",
   "userReadings.attribution": "Zuordnung",
@@ -1154,6 +1168,10 @@ const de: Record<MessageKey, string> = {
   "msg.probeIdentityDoesNotMatchThe":
     "Die geprüfte Identität passt nicht zur registrierten Waage",
   "msg.readingAssigned": "Messung zugeordnet",
+  "msg.readingAssignedToName": "Messung {name} zugeordnet",
+  "msg.readingIsAlreadyAssigned": "Messung ist schon zugeordnet",
+  "msg.chooseAScaleUserFromThisReading": "Wähle eine Waagen-ID dieser Messung",
+  "msg.scaleUserIdNamedName": "Person {name} für Waagen-ID {id} angelegt",
   "msg.readingCandidateListIsMalformed":
     "Die Kandidatenliste der Messung ist fehlerhaft",
   "msg.readingIsMissingOrAlreadyAssigned":

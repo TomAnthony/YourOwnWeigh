@@ -1,6 +1,7 @@
 /** Small server-rendered views shared by the Worker and local Node entrypoint. */
 import { scaleModel } from "./models.ts";
 import { METRICS, hasValue, storedMeasures, type Metric } from "./metrics.ts";
+import { readingCandidateIds } from "./recognition.ts";
 import { screenName, type ScreenChoice } from "./screens.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import {
@@ -273,6 +274,33 @@ export function dashboardPage(
       : `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
   }`;
 }
+/** Scale user IDs of a reading that no local user has yet; a local user is
+ * picked with "Assign To" instead. */
+function unnamedIds(reading: Row, users: Row[]): number[] {
+  return readingCandidateIds(reading.candidate_ids).filter(
+    (id) => !users.some((user) => user.id === id),
+  );
+}
+function readingWeightKg(reading: Row): string {
+  if (reading.weight_value == null || reading.weight_unit == null) return "";
+  const kg = n(reading.weight_value) * 10 ** n(reading.weight_unit);
+  return Number.isFinite(kg) ? String(Number(kg.toFixed(3))) : "";
+}
+function nameScaleUserDialog(
+  reading: Row,
+  ids: number[],
+  csrf: string,
+  t: Translate,
+): string {
+  const T = (key: MessageKey) => e(t(key));
+  return `<dialog id="name-scale-user-${e(reading.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("readings.nameScaleUser")}</h2>
+    <p>${T("readings.nameScaleUserIntro")} <code>${e(ids.join(", "))}</code></p>
+    <form action="/readings/${e(reading.id)}/name-scale-user" method="post">${hidden(csrf)}
+      ${ids.length > 1 ? `<label>${T("readings.scaleId")}<select name="candidate_id">${ids.map((id) => option(id, String(id), "")).join("")}</select></label>` : `<input type="hidden" name="candidate_id" value="${e(ids[0])}">`}
+      ${personFields({ reference_weight_kg: readingWeightKg(reading) }, t)}
+      <div class="dialog-actions"><button>${T("readings.saveAndAssign")}</button><button class="secondary" type="button" data-close-dialog>${T("common.cancel")}</button></div>
+    </form></dialog>`;
+}
 export function readingsPage(
   readings: Row[],
   users: Row[],
@@ -287,21 +315,30 @@ export function readingsPage(
   return `<section><h1>${T("nav.readings")}</h1>${metricPicker(metrics, metric, "metric", {}, t)}
     ${
       readings.length
-        ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th><th>${T("readings.user")}</th><th>${T("dashboard.scale")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}<th>${T("readings.actions")}</th></tr></thead><tbody>
+        ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th><th>${T("readings.user")}</th><th>${T("dashboard.scale")}</th><th>${T("readings.scaleId")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}<th>${T("readings.actions")}</th></tr></thead><tbody>
     ${readings
-      .map(
-        (r) =>
-          `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td><td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td><td>${e(r.scale_label)}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
-            r.user_id
-              ? "—"
-              : `<div class="actions">${users.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="hint">${T("readings.assignTo")}</label><select name="user_id" required><option value="">${T("readings.chooseUser")}</option>${users.map((u) => option(u.id, u.name, "")).join("")}</select><button>${T("readings.assign")}</button></form>` : ""}
+      .map((r) => {
+        const ids = readingCandidateIds(r.candidate_ids);
+        const unnamed = unnamedIds(r, users);
+        return `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td><td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td><td>${e(r.scale_label)}</td><td>${ids.length ? ids.map((id) => `<code>${e(id)}</code>`).join(", ") : "—"}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
+          r.user_id
+            ? "—"
+            : `<div class="actions">${
+                unnamed.length
+                  ? `<button type="button" class="secondary" data-open-dialog="name-scale-user-${e(r.id)}">${T("readings.nameScaleUser")}</button>`
+                  : ""
+              }${users.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="hint">${T("readings.assignTo")}</label><select name="user_id" required><option value="">${T("readings.chooseUser")}</option>${users.map((u) => option(u.id, u.name, "")).join("")}</select><button>${T("readings.assign")}</button></form>` : ""}
       <form action="/readings/${e(r.id)}/delete" method="post" data-confirm="${T("readings.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("common.delete")}</button></form></div>`
-          }</td></tr>`,
-      )
+        }</td></tr>`;
+      })
       .join("")}
     </tbody></table></div>`
         : `<p class="empty">${T("dashboard.noReadings")}</p>`
-    }</section>`;
+    }
+    ${readings
+      .filter((r) => !r.user_id && unnamedIds(r, users).length)
+      .map((r) => nameScaleUserDialog(r, unnamedIds(r, users), csrf, t))
+      .join("")}</section>`;
 }
 export function userReadingsPage(
   user: Row,
@@ -324,6 +361,15 @@ export function userReadingsPage(
             .join("")}</tbody></table></div>`
         : `<p class="empty">${T("userReadings.none")}</p>`
     }</section>`;
+}
+function personFields(user: Row | null, t: Translate): string {
+  const T = (key: MessageKey) => e(t(key));
+  return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
+    <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" value="${e(user?.height_cm)}" required></label>
+    <label>${T("users.birthDate")}<input name="birth_date" type="date" value="${e(user?.birth_date)}"></label>
+    <label>${T("users.approxAge")}<input name="age_years" type="number" step="0.1" value="${e(user?.age_years)}"></label>
+    <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
+    <label>${T("users.recognitionWeight")}<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${T("users.recognitionHint")}" required></label></div>`;
 }
 /** One person's screens on one scale: reorder by dragging the handle or with
  * the arrows, show or hide by ticking the box (app.js moves the row between
@@ -360,12 +406,7 @@ function userFields(
   screens?: Map<number, ScreenChoice>,
 ): string {
   const T = (key: MessageKey) => e(t(key));
-  return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
-    <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" value="${e(user?.height_cm)}" required></label>
-    <label>${T("users.birthDate")}<input name="birth_date" type="date" value="${e(user?.birth_date)}"></label>
-    <label>${T("users.approxAge")}<input name="age_years" type="number" step="0.1" value="${e(user?.age_years)}"></label>
-    <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
-    <label>${T("users.recognitionWeight")}<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${T("users.recognitionHint")}" required></label></div>
+  return `${personFields(user, t)}
     <fieldset><legend>${T("nav.scales")}</legend>${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</fieldset>${scales
       .filter((s) => members.has(s.id) && screens?.has(s.id))
       .map((s) => screenOrder(s, screens!.get(s.id)!, t))

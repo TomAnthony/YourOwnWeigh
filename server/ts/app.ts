@@ -6,7 +6,10 @@ import {
   observedMetrics,
   storedMeasures,
 } from "./metrics.ts";
-import { refreshRecognitionWeight } from "./recognition.ts";
+import {
+  readingCandidateIds,
+  refreshRecognitionWeight,
+} from "./recognition.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
 import {
   firmwareObservation,
@@ -792,7 +795,10 @@ async function updateMemberships(
     );
     if (scale && APPENDS_LOCAL_USERS.has(scale.model) && scale.roster_snapshot) {
       const seed = parseJson(scale.roster_snapshot);
-      const ids = Array.isArray(seed) ? seed.map((u: Row) => u.id) : [];
+      // A seed with this user's own ID is overlaid, not kept beside them.
+      const ids = Array.isArray(seed)
+        ? seed.map((u: Row) => u.id).filter((id: number) => id !== userId)
+        : [];
       const known = ids.length
         ? await rows<{ id: number }>(
             db,
@@ -2836,6 +2842,104 @@ async function browserPost(
         throw new Error("Reading is missing or already assigned");
       await queueRosterEdits(db);
       return go("/readings", "Reading assigned");
+    }
+    const readingNameScaleUser = /^\/readings\/(\d+)\/name-scale-user$/.exec(
+      path,
+    );
+    if (readingNameScaleUser) {
+      const id = Number(readingNameScaleUser[1]);
+      const reading = await one(db, "SELECT * FROM readings WHERE id=?", id);
+      if (!reading) return new Response("Not Found", { status: 404 });
+      if (reading.user_id !== null)
+        throw new Error("Reading is already assigned");
+      const candidates = readingCandidateIds(reading.candidate_ids);
+      const candidateId = formInteger(form, "candidate_id");
+      if (
+        candidateId < 1 ||
+        candidateId > 2147483647 ||
+        !candidates.includes(candidateId)
+      )
+        throw new Error("Choose a scale user from this reading");
+      const existing = await one<{ id: number; name: string; active: number }>(
+        db,
+        "SELECT id,name,active FROM users WHERE id=?",
+        candidateId,
+      );
+      if (existing && !existing.active)
+        throw new Error("Choose a scale user from this reading");
+      const user = existing ? null : parsedUser(form);
+      // Keep every existing membership; naming a scale user from a second
+      // scale's backlog must not remove them from the first scale. Scales
+      // whose stored roster lists this person keep them too: roster() drops
+      // a local user without a membership.
+      const currentMemberships = await rows<{ scale_id: number }>(
+        db,
+        "SELECT scale_id FROM scale_users WHERE user_id=?",
+        candidateId,
+      );
+      const listing = (
+        await rows<{ id: number; roster_snapshot: string }>(
+          db,
+          "SELECT id,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+        )
+      ).filter((scale) =>
+        snapshotIds(scale.roster_snapshot).includes(candidateId),
+      );
+      const memberships = await updateMemberships(db, candidateId, [
+        ...new Set([
+          ...currentMemberships.map((row) => row.scale_id),
+          ...listing.map((scale) => scale.id),
+          reading.scale_id,
+        ]),
+      ]);
+      const assign = (readingId: number) =>
+        db
+          .prepare(
+            "UPDATE readings SET user_id=?,attribution='manual' WHERE id=? AND user_id IS NULL",
+          )
+          .bind(candidateId, readingId);
+      const statements: D1PreparedStatement[] = [];
+      if (user)
+        statements.push(
+          db
+            .prepare(
+              "INSERT INTO users(id,name,short_name,height_cm,age_years,birth_date,sex,reference_weight_kg,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            )
+            .bind(
+              candidateId,
+              user.name,
+              user.short,
+              user.height,
+              user.age,
+              user.dob,
+              user.sex,
+              user.weight,
+              now(),
+            ),
+        );
+      statements.push(...memberships, assign(id));
+      // Other unassigned readings from the same scale user should follow, but
+      // only when the candidate is unambiguous. A reading with several
+      // candidates is deliberately left for explicit per-reading assignment.
+      for (const other of await rows(
+        db,
+        "SELECT id,candidate_ids FROM readings WHERE user_id IS NULL AND id<>? AND scale_id=?",
+        id,
+        reading.scale_id,
+      )) {
+        const otherCandidates = readingCandidateIds(other.candidate_ids);
+        if (otherCandidates.length === 1 && otherCandidates[0] === candidateId)
+          statements.push(assign(other.id));
+      }
+      statements.push(refreshRecognitionWeight(db, candidateId));
+      await db.batch(statements);
+      await queueRosterEdits(db);
+      return go(
+        "/readings",
+        existing
+          ? `Reading assigned to ${existing.name}`
+          : `Scale user ${candidateId} named ${user!.name}`,
+      );
     }
     const readingDelete = /^\/readings\/(\d+)\/delete$/.exec(path);
     if (readingDelete) {
