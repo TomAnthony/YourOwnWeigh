@@ -699,11 +699,16 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ProtocolError):
                     await transport.session.read_wifi()
 
-    async def test_empty_wifi_reply_is_not_accepted_for_other_models(self):
-        transport = MockTransport("WBS03")
-        await transport.session.probe()
-        with self.assertRaises(ProtocolError):
-            await transport.session.read_wifi()
+    async def test_empty_wifi_reply_means_unset_for_every_model(self):
+        for model in ("WBS03", "WBS06"):
+            with self.subTest(model=model):
+                transport = MockTransport(model)
+                await transport.session.probe()
+                result = await transport.session.read_wifi()
+                if not result["supported"]:
+                    continue
+                self.assertEqual(result["ssid"], "")
+                self.assertTrue(result["unset"])
 
     async def test_body_smart_without_secret_is_identified_without_followup_commands(self):
         transport = MockTransport("WBS06")
