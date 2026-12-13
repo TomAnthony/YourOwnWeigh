@@ -18,6 +18,7 @@ import { handleApp, type AppEnv } from "./app.ts";
 import { captureWithings, firmwareOffer } from "./withings_capture.ts";
 import { NodeBridge } from "./bridge_node.ts";
 import { forwardedScheme, isTrustedProxyPeer } from "./proxy.ts";
+import { apnsSendNode } from "./apns_node.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCALE_PATHS = new Set([
@@ -247,6 +248,18 @@ export async function startLocal() {
     lookupFirmwareOffer: firmwareOffer,
     bridgeRequest: (request, adminId) => bridge.request(request, adminId),
   };
+  if (config.YOW_APNS_KEY_FILE) {
+    if (!config.YOW_APNS_KEY_ID || !config.YOW_APNS_TEAM_ID)
+      throw new Error(
+        "YOW_APNS_KEY_FILE needs YOW_APNS_KEY_ID and YOW_APNS_TEAM_ID",
+      );
+    env.apns = {
+      keyId: config.YOW_APNS_KEY_ID,
+      teamId: config.YOW_APNS_TEAM_ID,
+      privateKey: readFileSync(config.YOW_APNS_KEY_FILE, "utf8"),
+    };
+    env.apnsSend = apnsSendNode;
+  }
   const listener = localListener(env, secure, allowedHosts, false, trustProxy);
   const server = secure
     ? createHttpsServer(

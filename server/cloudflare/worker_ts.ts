@@ -13,13 +13,18 @@ interface Env {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx?: ExecutionContext,
+  ): Promise<Response> {
     const sanitized = new Headers(request.headers);
     sanitized.delete("X-YOW-Peer-IP");
     request = new Request(request, { headers: sanitized });
     const response = await handleApp(request, {
       ...env,
       ALLOW_HTTP_SCALE: true,
+      waitUntil: ctx ? (task) => ctx.waitUntil(task) : undefined,
       bridgeRequest: (request, adminId) => {
         if (!env.YOW_BRIDGE)
           return Promise.resolve(
