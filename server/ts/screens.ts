@@ -43,28 +43,34 @@ export type ScreenChoice = {
   fixed: number;
   /** Optional screens the scale shows, in order. */
   shown: number[];
-  /** Optional screens the person turned off. */
+  /** Optional screens the person turned off or can add. */
   hidden: number[];
 };
 
-/** What a person can reorder on one scale. `base` is the list the scale gets
+const unique = (ids: number[], fixed: number): number[] =>
+  [...new Set(ids)].filter((id) => id !== fixed);
+
+/** What a person can choose on one scale. `base` is the list the scale gets
  * without a choice (Withings import or model default); `chosen` is the stored
- * choice, the optional screens to show in order. A choice can only reorder
- * and hide screens of the base list. Null when there is nothing to choose. */
+ * choice, the optional screens to show in order; `offer` the screens the
+ * model offers on top of the base list. Null when there is nothing to
+ * choose. */
 export function screenChoice(
   base: unknown,
   chosen: unknown,
+  offer: readonly number[] = [],
 ): ScreenChoice | null {
   const ids = screenIds(base);
   if (!ids?.length) return null;
   const [fixed, ...rest] = ids;
-  const optional = [...new Set(rest)].filter((id) => id !== fixed);
+  const current = unique(rest, fixed);
+  const optional = unique([...current, ...offer], fixed);
   if (!optional.length) return null;
   const picked =
     chosen === null || chosen === undefined ? null : screenIds(chosen);
   const shown = picked
     ? [...new Set(picked)].filter((id) => optional.includes(id))
-    : optional;
+    : current;
   return {
     fixed,
     shown,
@@ -73,29 +79,37 @@ export function screenChoice(
 }
 
 /** The `cs` to send: the base list unless the person made a choice. */
-export function shownScreens(base: unknown, chosen: unknown): unknown {
+export function shownScreens(
+  base: unknown,
+  chosen: unknown,
+  offer: readonly number[] = [],
+): unknown {
   if (chosen === null || chosen === undefined || screenIds(chosen) === null)
     return base;
-  const choice = screenChoice(base, chosen);
+  const choice = screenChoice(base, chosen, offer);
   return choice ? [choice.fixed, ...choice.shown].join(",") : base;
 }
 
 /** Stored form of a submitted choice: the optional screens to show, in
  * order. Null when it matches the base list, so later changes of the base
- * still apply. Rejects screens the base list does not offer. */
+ * still apply. Rejects screens neither the base list nor the model offer. */
 export function chosenScreens(
   base: unknown,
   submitted: number[],
+  offer: readonly number[] = [],
 ): string | null {
-  const optional = screenChoice(base, null)?.shown;
+  const choice = screenChoice(base, null, offer);
+  const optional = choice && [...choice.shown, ...choice.hidden];
   if (
+    !choice ||
     !optional ||
     new Set(submitted).size !== submitted.length ||
     submitted.some((id) => !optional.includes(id))
   )
     throw new Error("Invalid screen selection");
-  return submitted.length === optional.length &&
-    submitted.every((id, i) => id === optional[i])
+  const current = choice.shown;
+  return submitted.length === current.length &&
+    submitted.every((id, i) => id === current[i])
     ? null
     : submitted.join(",");
 }

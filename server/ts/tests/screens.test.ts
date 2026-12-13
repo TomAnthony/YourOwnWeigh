@@ -91,6 +91,30 @@ test("a screen choice reorders and hides the optional screens only", () => {
       /Invalid screen selection/,
     );
 
+  // The model offer adds screens the base list lacks, after the base ones;
+  // without a choice the scale keeps the base list.
+  const offer = [3, 12, 18];
+  assert.deepEqual(screenChoice("11,6,3", null, offer), {
+    fixed: 11,
+    shown: [6, 3],
+    hidden: [12, 18],
+  });
+  assert.deepEqual(screenChoice("11,6,3", "18,6", offer), {
+    fixed: 11,
+    shown: [18, 6],
+    hidden: [3, 12],
+  });
+  assert.equal(shownScreens("11,6,3", "18,6", offer), "11,18,6");
+  assert.equal(shownScreens("11,6,3", null, offer), "11,6,3");
+  assert.equal(chosenScreens("11,6,3", [6, 3, 18], offer), "6,3,18");
+  assert.equal(chosenScreens("11,6,3", [6, 3], offer), null);
+  assert.throws(
+    () => chosenScreens("11,6,3", [22], offer),
+    /Invalid screen selection/,
+  );
+  // The fixed first screen is never offered, even when the model lists it.
+  assert.deepEqual(screenChoice("11,6", null, [11, 6])?.hidden, []);
+
   assert.equal(screenName(12, translator("de")), "Pulswellengeschwindigkeit");
   assert.equal(screenName(99, translator("de")), "Bildschirm 99");
 });
@@ -116,7 +140,12 @@ test("the roster applies a person's choice and leaves everyone else alone", asyn
     assert.deepEqual([...choices.keys()], [17]);
     assert.deepEqual(choices.get(17), {
       base: "11,3,12,6,1",
-      choice: { fixed: 11, shown: [1, 3], hidden: [12, 6] },
+      offer: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
+      choice: {
+        fixed: 11,
+        shown: [1, 3],
+        hidden: [12, 6, 14, 15, 16, 10, 2, 8, 18],
+      },
     });
     assert.equal(await stored(), "1,3");
 
@@ -211,9 +240,18 @@ test("the user form shows, saves and validates the screen choice", async () => {
         [12, true],
         [6, true],
         [1, true],
+        // What a Body Cardio offers beyond the imported list.
+        [14, false],
+        [15, false],
+        [16, false],
+        [10, false],
+        [2, false],
+        [8, false],
+        [18, false],
       ],
     );
-    assert.doesNotMatch(page, /Nicht angezeigt/);
+    assert.match(page, /Nicht angezeigt/);
+    assert.match(page, /Gefäßalter/);
 
     // Checked boxes arrive in display order: body fat first, heart rate off.
     const saved = await request("/users/17", [
@@ -236,9 +274,29 @@ test("the user form shows, saves and validates the screen choice", async () => {
         [12, true],
         [6, true],
         [3, false],
+        [14, false],
+        [15, false],
+        [16, false],
+        [10, false],
+        [2, false],
+        [8, false],
+        [18, false],
       ],
     );
-    assert.match(page, /Nicht angezeigt/);
+
+    // A screen the model offers can be added.
+    const added = await request("/users/17", [
+      ...profile,
+      ["screens_scale", "1"],
+      ["screens_1", "1"],
+      ["screens_1", "12"],
+      ["screens_1", "6"],
+      ["screens_1", "18"],
+    ]);
+    assert.equal(added.status, 303);
+    assert.equal(await stored(), "1,12,6,18");
+    page = await (await request("/users")).text();
+    csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(page)![1];
 
     // A screen the scale's list does not offer is refused, nothing changes.
     const refused = await request("/users/17", [
@@ -250,13 +308,13 @@ test("the user form shows, saves and validates the screen choice", async () => {
       await (await request(refused.headers.get("location")!)).text(),
       /Ungültige Bildschirmauswahl/,
     );
-    assert.equal(await stored(), "1,12,6");
+    assert.equal(await stored(), "1,12,6,18");
 
     // Saving the profile without the section keeps the choice.
     page = await (await request("/users")).text();
     csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(page)![1];
     assert.equal((await request("/users/17", profile)).status, 303);
-    assert.equal(await stored(), "1,12,6");
+    assert.equal(await stored(), "1,12,6,18");
 
     // The base order clears the choice again.
     page = await (await request("/users")).text();

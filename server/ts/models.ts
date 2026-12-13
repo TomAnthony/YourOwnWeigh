@@ -32,10 +32,11 @@ export interface ScaleModel {
   localRoster: boolean;
   /** Built-in rechargeable battery (charge) rather than replaceable cells. */
   rechargeable: boolean;
-  /** People can reorder and hide their screens. Needs a screen list that
-   * reaches the scale from the roster alone; on only for models where a
-   * changed list was confirmed on hardware. */
-  screenChoice: boolean;
+  /** Screens people can reorder, hide and add, after the fixed weight
+   * screen; null turns the choice off. Needs a screen list that reaches the
+   * scale from the roster alone; set only for models where a changed list
+   * was confirmed on hardware. Order: the one Withings offers. */
+  screens: readonly number[] | null;
 }
 
 export const SCALE_MODELS: Record<string, ScaleModel> = {
@@ -55,7 +56,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: false,
     rechargeable: false,
-    screenChoice: false,
+    screens: null,
   },
   WBS13: {
     transport: "ble",
@@ -73,7 +74,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: true,
     rechargeable: false,
-    screenChoice: false,
+    screens: null,
   },
   WBS04: {
     transport: "ble",
@@ -91,7 +92,10 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: false,
     rechargeable: true,
-    screenChoice: true,
+    // What the Withings app offers a Body Cardio: heart rate, pulse wave
+    // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
+    // vascular age.
+    screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
   },
   WBS05: {
     transport: "ble",
@@ -109,7 +113,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: true,
     rechargeable: false,
-    screenChoice: false,
+    screens: null,
   },
   WBS03: {
     transport: "classic",
@@ -127,7 +131,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: true,
     localRoster: false,
     rechargeable: false,
-    screenChoice: false,
+    screens: null,
   },
   WBS02: {
     transport: "classic",
@@ -145,7 +149,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: true,
     localRoster: false,
     rechargeable: false,
-    screenChoice: false,
+    screens: null,
   },
 };
 
