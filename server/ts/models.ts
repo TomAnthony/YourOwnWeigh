@@ -35,7 +35,7 @@ export interface ScaleModel {
   /** Screens people can reorder, hide and add, after the fixed weight
    * screen; null turns the choice off. Needs a screen list that reaches the
    * scale from the roster alone; set only for models where a changed list
-   * was confirmed on hardware. Order: the one Withings offers. */
+   * was confirmed on hardware. Hidden screens are offered in this order. */
   screens: readonly number[] | null;
 }
 
@@ -92,7 +92,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicGates: false,
     localRoster: false,
     rechargeable: true,
-    // What the Withings app offers a Body Cardio: heart rate, pulse wave
+    // The screens the Withings app offers a Body Cardio: heart rate, pulse wave
     // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
     // vascular age.
     screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],

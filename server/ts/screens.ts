@@ -99,10 +99,9 @@ export function chosenScreens(
   offer: readonly number[] = [],
 ): string | null {
   const choice = screenChoice(base, null, offer);
-  const optional = choice && [...choice.shown, ...choice.hidden];
+  const optional = choice ? [...choice.shown, ...choice.hidden] : [];
   if (
     !choice ||
-    !optional ||
     new Set(submitted).size !== submitted.length ||
     submitted.some((id) => !optional.includes(id))
   )

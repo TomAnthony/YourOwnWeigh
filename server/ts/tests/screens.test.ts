@@ -250,7 +250,7 @@ test("the user form shows, saves and validates the screen choice", async () => {
         [18, false],
       ],
     );
-    assert.match(page, /Nicht angezeigt/);
+    assert.match(page, /Weitere Bildschirme/);
     assert.match(page, /Gefäßalter/);
 
     // Checked boxes arrive in display order: body fat first, heart rate off.

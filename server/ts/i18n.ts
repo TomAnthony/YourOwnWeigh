@@ -145,7 +145,7 @@ const en = {
   "users.screensIntro":
     "Choose what this scale shows for this person after a weigh-in, and in which order.",
   "users.screensShown": "Shown, In This Order",
-  "users.screensHidden": "Not Shown",
+  "users.screensHidden": "More Screens",
   "users.screensAlwaysFirst": "Always First",
   "users.screensMoveUp": "Move {screen} Up",
   "users.screensMoveDown": "Move {screen} Down",
@@ -866,7 +866,7 @@ const de: Record<MessageKey, string> = {
   "users.screensIntro":
     "Lege fest, was diese Waage dieser Person nach dem Wiegen zeigt und in welcher Reihenfolge.",
   "users.screensShown": "Angezeigt, in dieser Reihenfolge",
-  "users.screensHidden": "Nicht angezeigt",
+  "users.screensHidden": "Weitere Bildschirme",
   "users.screensAlwaysFirst": "Immer zuerst",
   "users.screensMoveUp": "{screen} nach oben",
   "users.screensMoveDown": "{screen} nach unten",
