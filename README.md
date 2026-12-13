@@ -165,6 +165,10 @@ I'm time poor, doing this for fun in my spare time, and wanted to actually relea
 - WBS06 HTTPS encrypts traffic but does not authenticate the server certificate or `CertificateVerify` signature. WS-30 uses plaintext HTTP. The bridge, browser and Withings migration client use ordinary verified HTTPS for remote services.
 - Save original firmware/device backups and a recovery plan before OTA. Bluetooth does not read full firmware or expose/control the destination bank. An inactive bank can still supply radio resources; do not erase it casually. [UART recovery tools](tools/README.md).
 
+## Maintainers
+
+YourOwnWeigh was started by [Tom Anthony](https://github.com/TomAnthony) and is maintained together by Tom and [Alex (KindOfNerdy)](https://github.com/KindOfNerdy) as equal maintainers. Either of us can review and merge pull requests and cut releases; bigger decisions we make together.
+
 ## Related Projects
 
 There are a few other community projects that relate to this
