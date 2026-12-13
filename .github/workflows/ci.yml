@@ -107,7 +107,7 @@ jobs:
               assert packaged['version'] == firmware_version
               assert packaged['outputSha256'] == expected_hash
               notes.append(f'- {model}: v{firmware_version}')
-          notes += ['', 'The bridge requires Python 3.11+ on macOS or Linux with BlueZ. Install the wheel with pip.',
+          notes += ['', 'The bridge requires Python 3.11+ on macOS, Windows (Bluetooth LE scales only) or Linux with BlueZ. Install the wheel with pip.',
                     'The signed Apple Health Shortcut is included with configuration placeholders.',
                     'Download the repository source for local server or Cloudflare setup.']
           (root / 'dist/RELEASE-NOTES.md').write_text('\n'.join(notes) + '\n')
