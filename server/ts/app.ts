@@ -1863,7 +1863,7 @@ export async function handleApp(
         ?.type ?? 1;
     const users = await rows(
       db,
-      "SELECT id,name FROM users WHERE active=1 ORDER BY name,id",
+      "SELECT id,name,active FROM users ORDER BY name,id",
     );
     const readings = await rows(
       db,
@@ -2870,21 +2870,26 @@ async function browserPost(
       const user = existing ? null : parsedUser(form);
       // Keep every existing membership; naming a scale user from a second
       // scale's backlog must not remove them from the first scale. Scales
-      // whose stored roster lists this person keep them too: roster() drops
+      // whose stored roster lists a new person keep them too: roster() drops
       // a local user without a membership.
       const currentMemberships = await rows<{ scale_id: number }>(
         db,
         "SELECT scale_id FROM scale_users WHERE user_id=?",
         candidateId,
       );
-      const listing = (
-        await rows<{ id: number; roster_snapshot: string }>(
-          db,
-          "SELECT id,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
-        )
-      ).filter((scale) =>
-        snapshotIds(scale.roster_snapshot).includes(candidateId),
-      );
+      // Only a newly named person picks up the scales whose stored roster
+      // lists them. An existing person keeps exactly their memberships, so a
+      // scale they were removed from does not come back from an old snapshot.
+      const listing = existing
+        ? []
+        : (
+            await rows<{ id: number; roster_snapshot: string }>(
+              db,
+              "SELECT id,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+            )
+          ).filter((scale) =>
+            snapshotIds(scale.roster_snapshot).includes(candidateId),
+          );
       const memberships = await updateMemberships(db, candidateId, [
         ...new Set([
           ...currentMemberships.map((row) => row.scale_id),
