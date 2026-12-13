@@ -25,6 +25,11 @@ on:
 jobs:
   build-push:
     runs-on: ubuntu-latest
+    # Merges in quick succession build only the newest main; a newer push to
+    # main replaces a running main build. Release builds are never cancelled.
+    concurrency:
+      group: yow-image-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     # Auto-build only on the upstream repo; a manual dispatch may run anywhere
     # (e.g. to build a fork's own image), so forks never auto-build on sync.
     if: >-
