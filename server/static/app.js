@@ -58,6 +58,7 @@ document.addEventListener("change", (event) => {
   if (!shown || !extra) return;
   (box.checked ? shown : extra).append(box.closest("li"));
   more.hidden = !extra.children.length;
+  box.focus(); // Moving the row drops keyboard focus.
 });
 
 // Drag a shown screen by its handle; works with mouse, pen and touch.
@@ -65,7 +66,7 @@ document.addEventListener("pointerdown", (event) => {
   const handle = event.target.closest("[data-drag-screen]");
   const row = handle?.closest("li");
   const list = row?.closest("ol.screen-list");
-  if (!list) return;
+  if (!list || event.button !== 0) return;
   event.preventDefault();
   // Listen on the document: moving the row in the DOM drops pointer capture.
   row.classList.add("screen-dragging");
@@ -80,7 +81,9 @@ document.addEventListener("pointerdown", (event) => {
     }
   };
   const drag = (move) => {
-    if (move.pointerId === event.pointerId) moveTo(move.clientY);
+    if (move.pointerId !== event.pointerId) return;
+    if (!move.buttons) return drop(move); // Released outside the page.
+    moveTo(move.clientY);
   };
   const drop = (end) => {
     if (end.pointerId !== event.pointerId) return;

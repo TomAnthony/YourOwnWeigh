@@ -332,7 +332,7 @@ export function userReadingsPage(
 function screenOrder(scale: Row, choice: ScreenChoice, t: Translate): string {
   const T = (key: MessageKey) => e(t(key));
   const box = (id: number, checked: boolean) =>
-    `<label><input type="checkbox" name="screens_${e(scale.id)}" value="${id}"${checked ? " checked" : ""}> ${e(screenName(id, t))}</label>`;
+    `<label><input type="checkbox" name="screens_${e(scale.id)}" value="${id}"${checked ? " checked" : ""} autocomplete="off"> ${e(screenName(id, t))}</label>`;
   const move = (id: number, direction: "up" | "down") => {
     const label = e(
       t(direction === "up" ? "users.screensMoveUp" : "users.screensMoveDown", {
