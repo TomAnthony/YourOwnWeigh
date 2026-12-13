@@ -44,6 +44,8 @@ Every authenticated server session supplies `syp.utc`; after a power loss, compl
 
 Measurement groups retain unknown raw type IDs. A local WS-50 sample contains type 1 and raw type 16 (`526`, exponent `0`), not type 6 (body-fat percentage); no body-fat calculation or guessed label is applied to type 16. Weather responses deliberately contain no forecast, and a displayed weather/CO₂ screen alone does not establish freshness or an upload threshold. Air-quality reporting remains unqualified.
 
+The server delivers the roster in the session reply; it is queued whenever a user is added, edited or retired. Imported people who are retired or unchecked for this scale in Users leave it at the next sync; people skipped at import stay on it. On the owner's scale (firmware 1023), a weigh-in uploaded heart rate (type 11) after the roster was delivered and not before. A person missing from a delivered roster disappears from the scale. After a roster whose `cs` omitted screens 10 (weather), 5 (umbrella) and 8 (steps) was delivered, the weather screen disappeared.
+
 ## Offline Qualification
 
 From the repository root, in a Python environment with `unicorn` installed:
