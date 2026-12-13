@@ -1,6 +1,7 @@
 name: New scale model
 description: Help add support for a Withings scale YOW doesn't support yet
 labels: [new model]
+type: Feature
 body:
   - type: input
     id: model

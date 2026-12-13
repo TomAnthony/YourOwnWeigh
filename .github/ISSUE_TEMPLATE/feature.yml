@@ -1,6 +1,7 @@
 name: Feature idea
 description: Suggest something new for YOW
 labels: [enhancement]
+type: Feature
 body:
   - type: textarea
     id: idea
