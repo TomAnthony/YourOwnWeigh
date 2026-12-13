@@ -93,9 +93,12 @@ WBS13 uploads may contain several groups per request, including a heart-rate gro
 without weight. All groups are committed together before success is returned.
 Raw metric IDs, integer values/exponents, positions and group metadata are stored
 alongside the named values. The scale already computes body composition: uploaded
-values remain authoritative. The dashboard defaults to Weight; each other known
-metric becomes selectable after it first arrives, separately for each user's
-history. Unknown raw types remain accessible through the API.
+values remain authoritative. The exception is WS-50, which computes fat for its
+display but never uploads it: the server derives types 6, 8 and 5 from its weight
+and impedance and marks those measure items `derived: true`. The dashboard defaults
+to Weight; each other known metric becomes selectable after it first arrives,
+separately for each user's history. Unknown raw types remain accessible through
+the API.
 
 ## Data And Backups
 
