@@ -7,6 +7,10 @@ password. A user reference is a numeric ID or an unambiguous three-letter name.
 curl --user reader 'https://YOUR_SERVER/api/users/ALX/readings?since=2026-01-01&limit=100'
 ```
 
+`GET /api/users` lists the active users as `users`, each with `id`, `name` and
+`short_name`, so a client can discover whom to ask about. It contains no
+measurements or profile details.
+
 `GET /api/users/USER/readings` returns every stored measurement group for that
 user, newest first. A weigh-in can produce several groups with the same time:
 WBS13 sends weight/body composition and a separate heart-rate-only group.

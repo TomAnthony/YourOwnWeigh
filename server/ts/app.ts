@@ -1611,6 +1611,17 @@ export async function handleApp(
       return json({ ok: false, database: "migration required" }, 503);
     }
   }
+  if (path === "/api/users" && method === "GET") {
+    if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
+    return json({
+      users: (
+        await rows<{ id: number; name: string; short_name: string }>(
+          db,
+          "SELECT id,name,short_name FROM users WHERE active=1 ORDER BY id",
+        )
+      ).map((u) => ({ id: u.id, name: u.name, short_name: u.short_name })),
+    });
+  }
   const api = /^\/api\/users\/(\d+|[A-Za-z]{3})\/(weights|readings)$/.exec(
     path,
   );
