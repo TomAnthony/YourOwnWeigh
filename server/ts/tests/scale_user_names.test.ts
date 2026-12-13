@@ -367,3 +367,92 @@ test("naming a person from the scale's roster keeps the scale's entry", async ()
     h.cleanup();
   }
 });
+
+const seedPerson = (id: number) => ({
+  id,
+  sn: "S" + String(id).slice(-2),
+  fn: `Seed ${id}`,
+  ht: 1.7,
+  agt: 40,
+  sx: 0,
+  wt: 70,
+  fm: 3,
+  cr: 1700000000,
+  att: 0,
+  cs: "2,1,3",
+});
+const samForm = {
+  name: "Sam",
+  short_name: "SAM",
+  height_cm: "181",
+  birth_date: "1985-01-01",
+  sex: "0",
+  reference_weight_kg: "71.209",
+};
+
+test("naming a seed on a full scale replaces it instead of adding a ninth person", async () => {
+  const h = await harness();
+  try {
+    const seeds = [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008];
+    await h.db
+      .prepare("UPDATE scales SET roster_snapshot=? WHERE id=1")
+      .bind(JSON.stringify(seeds.map(seedPerson)))
+      .run();
+    await addReading(h.db, 1, [1001], 1793937548);
+    const named = await h.post("/readings/1/name-scale-user", {
+      candidate_id: "1001",
+      ...samForm,
+    });
+    assert.equal(named.status, 303);
+    const user = await h.db
+      .prepare("SELECT name FROM users WHERE id=1001")
+      .first<{ name: string }>();
+    assert.equal(user?.name, "Sam");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("naming a seed keeps it on every scale whose roster lists it", async () => {
+  const h = await harness();
+  try {
+    const seeds = JSON.stringify([seedPerson(1001), seedPerson(1002)]);
+    await h.db
+      .prepare("UPDATE scales SET roster_snapshot=? WHERE id=1")
+      .bind(seeds)
+      .run();
+    await h.db
+      .prepare(
+        "INSERT INTO scales(id,label,model,mac,secret,settings_ready,time_zone,roster_snapshot) VALUES(2,'Upstairs','WBS06','020000000002','fedcba9876543210',1,'UTC',?)",
+      )
+      .bind(seeds)
+      .run();
+    await addReading(h.db, 1, [1001], 1793937548);
+    const named = await h.post("/readings/1/name-scale-user", {
+      candidate_id: "1001",
+      ...samForm,
+    });
+    assert.equal(named.status, 303);
+    const scales = await h.db
+      .prepare(
+        "SELECT scale_id FROM scale_users WHERE user_id=1001 ORDER BY scale_id",
+      )
+      .all<{ scale_id: number }>();
+    assert.deepEqual(
+      scales.results.map((row) => row.scale_id),
+      [1, 2],
+    );
+    const upstairs = await h.db
+      .prepare("SELECT * FROM scales WHERE id=2")
+      .first<Record<string, any>>();
+    const sent = (await roster(h.env, upstairs as any)) as Array<
+      Record<string, any>
+    >;
+    assert.deepEqual(
+      sent.map((entry) => entry.id),
+      [1001, 1002],
+    );
+  } finally {
+    h.cleanup();
+  }
+});

@@ -273,6 +273,13 @@ export function dashboardPage(
       : `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
   }`;
 }
+/** Scale user IDs of a reading that no local user has yet; a local user is
+ * picked with "Assign To" instead. */
+function unnamedIds(reading: Row, users: Row[]): number[] {
+  return readingCandidateIds(reading.candidate_ids).filter(
+    (id) => !users.some((user) => user.id === id),
+  );
+}
 function readingWeightKg(reading: Row): string {
   if (reading.weight_value == null || reading.weight_unit == null) return "";
   const kg = n(reading.weight_value) * 10 ** n(reading.weight_unit);
@@ -311,11 +318,12 @@ export function readingsPage(
     ${readings
       .map((r) => {
         const ids = readingCandidateIds(r.candidate_ids);
+        const unnamed = unnamedIds(r, users);
         return `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td><td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td><td>${e(r.scale_label)}</td><td>${ids.length ? ids.map((id) => `<code>${e(id)}</code>`).join(", ") : "—"}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
           r.user_id
             ? "—"
             : `<div class="actions">${
-                ids.length
+                unnamed.length
                   ? `<button type="button" class="secondary" data-open-dialog="name-scale-user-${e(r.id)}">${T("readings.nameScaleUser")}</button>`
                   : ""
               }${users.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="hint">${T("readings.assignTo")}</label><select name="user_id" required><option value="">${T("readings.chooseUser")}</option>${users.map((u) => option(u.id, u.name, "")).join("")}</select><button>${T("readings.assign")}</button></form>` : ""}
@@ -327,10 +335,8 @@ export function readingsPage(
         : `<p class="empty">${T("dashboard.noReadings")}</p>`
     }
     ${readings
-      .filter((r) => !r.user_id && readingCandidateIds(r.candidate_ids).length)
-      .map((r) =>
-        nameScaleUserDialog(r, readingCandidateIds(r.candidate_ids), csrf, t),
-      )
+      .filter((r) => !r.user_id && unnamedIds(r, users).length)
+      .map((r) => nameScaleUserDialog(r, unnamedIds(r, users), csrf, t))
       .join("")}</section>`;
 }
 export function userReadingsPage(

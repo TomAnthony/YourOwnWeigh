@@ -793,7 +793,10 @@ async function updateMemberships(
     );
     if (scale && APPENDS_LOCAL_USERS.has(scale.model) && scale.roster_snapshot) {
       const seed = parseJson(scale.roster_snapshot);
-      const ids = Array.isArray(seed) ? seed.map((u: Row) => u.id) : [];
+      // A seed with this user's own ID is overlaid, not kept beside them.
+      const ids = Array.isArray(seed)
+        ? seed.map((u: Row) => u.id).filter((id: number) => id !== userId)
+        : [];
       const known = ids.length
         ? await rows<{ id: number }>(
             db,
@@ -2797,22 +2800,35 @@ async function browserPost(
         !candidates.includes(candidateId)
       )
         throw new Error("Choose a scale user from this reading");
-      const existing = await one<{ id: number; name: string }>(
+      const existing = await one<{ id: number; name: string; active: number }>(
         db,
-        "SELECT id,name FROM users WHERE id=?",
+        "SELECT id,name,active FROM users WHERE id=?",
         candidateId,
       );
+      if (existing && !existing.active)
+        throw new Error("Choose a scale user from this reading");
       const user = existing ? null : parsedUser(form);
       // Keep every existing membership; naming a scale user from a second
-      // scale's backlog must not remove them from the first scale.
+      // scale's backlog must not remove them from the first scale. Scales
+      // whose stored roster lists this person keep them too: roster() drops
+      // a local user without a membership.
       const currentMemberships = await rows<{ scale_id: number }>(
         db,
         "SELECT scale_id FROM scale_users WHERE user_id=?",
         candidateId,
       );
+      const listing = (
+        await rows<{ id: number; roster_snapshot: string }>(
+          db,
+          "SELECT id,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+        )
+      ).filter((scale) =>
+        snapshotIds(scale.roster_snapshot).includes(candidateId),
+      );
       const memberships = await updateMemberships(db, candidateId, [
         ...new Set([
           ...currentMemberships.map((row) => row.scale_id),
+          ...listing.map((scale) => scale.id),
           reading.scale_id,
         ]),
       ]);
@@ -2842,7 +2858,7 @@ async function browserPost(
             ),
         );
       statements.push(...memberships, assign(id));
-      // Older unassigned readings from the same scale user should follow, but
+      // Other unassigned readings from the same scale user should follow, but
       // only when the candidate is unambiguous. A reading with several
       // candidates is deliberately left for explicit per-reading assignment.
       for (const other of await rows(
