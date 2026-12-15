@@ -609,7 +609,7 @@ const en = {
   "msg.backupUnknownSection": "Backup contains an unknown section",
   "msg.backupTooLarge": "Backup exceeds 10 MiB",
   "msg.backupTooManyRows": "Backup exceeds 25,000 household rows",
-  "msg.backupNoAdmin": "Backup has no admin password to restore",
+  "msg.backupNoAdmin": "Backup has no admin account to restore",
   "msg.backupExpired": "Backup preview expired; upload it again",
   "msg.invalidAccessSettings": "Invalid access settings",
   "msg.invalidFirmwareObservation": "Invalid firmware observation",
@@ -1440,7 +1440,7 @@ const de: Record<MessageKey, string> = {
   "msg.backupTooLarge": "Die Sicherung ist größer als 10 MiB",
   "msg.backupTooManyRows": "Die Sicherung hat mehr als 25.000 Haushaltszeilen",
   "msg.backupNoAdmin":
-    "Die Sicherung enthält kein Admin-Passwort zum Wiederherstellen",
+    "Die Sicherung enthält kein Admin-Konto zum Wiederherstellen",
   "msg.backupExpired":
     "Die Vorschau ist abgelaufen; lade die Sicherung erneut hoch",
   "msg.invalidAccessSettings": "Ungültige Zugangseinstellungen",

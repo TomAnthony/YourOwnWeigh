@@ -2519,7 +2519,8 @@ async function accountsPost(
     !(await otherAdminExists(db, id))
   )
     throw new Error("There must be at least one active administrator");
-  const password = formText(form, "password");
+  // Your own password changes on the account page, which keeps this session.
+  const password = own ? "" : formText(form, "password");
   const encoded = password ? await passwordHash(password) : null;
   await db.batch([
     db
@@ -3328,8 +3329,9 @@ async function browserPost(
         !canSeeUser(account, id)
       )
         return new Response("Not Found", { status: 404 });
-      if (account.role !== "admin") {
-        // Accounts edit the profile of their own people only: no scales, no retiring.
+      // The account page edits the profile only, also for administrators:
+      // its form has no scale or screen fields, so they must stay untouched.
+      if (account.role !== "admin" || formText(form, "purpose") === "profile") {
         const profile = parsedUser(form);
         await assertChangedShortNameFree(db, id, profile.short);
         await run(

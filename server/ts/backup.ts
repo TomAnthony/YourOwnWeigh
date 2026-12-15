@@ -154,6 +154,13 @@ function validAccounts(value: string): void {
       throw new Error("Invalid access settings");
     names.add(name);
   }
+  // Restoring access replaces every account, so someone must still be able to sign in.
+  if (
+    !list.some(
+      (a) => a.role === "admin" && a.disabled === 0 && a.password_hash !== null,
+    )
+  )
+    throw new Error("Invalid access settings");
 }
 function parse(raw: string): Backup {
   if (new TextEncoder().encode(raw).length > MAX_BYTES)
