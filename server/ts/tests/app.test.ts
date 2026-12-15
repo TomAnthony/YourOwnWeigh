@@ -336,7 +336,15 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       const page = await (await request(path)).text();
       assert.match(page, /<span class="badge">Acknowledged<\/span>/);
       assert.match(page, /<time class="hint" datetime="\d{4}-\d\d-\d\dT/);
+      // A single scale: its name tells nothing apart, so the column is left out.
+      assert.doesNotMatch(page, /<th>Scale<\/th>/);
     }
+    await env.DB.prepare(
+      "INSERT INTO scales(label,model,mac,secret) VALUES('Guest','WBS03','020000000009','0123456789abcdef')",
+    ).run();
+    for (const path of ["/readings", "/users/1/readings"])
+      assert.match(await (await request(path)).text(), /<th>Scale<\/th>/);
+    await env.DB.prepare("DELETE FROM scales WHERE mac='020000000009'").run();
     const afterAck = (await (
       await handleApp(
         new Request("https://local.test/api/users/SAM/weights", {
