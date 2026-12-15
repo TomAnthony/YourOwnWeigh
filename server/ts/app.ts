@@ -10,6 +10,18 @@ import {
   readingCandidateIds,
   refreshRecognitionWeight,
 } from "./recognition.ts";
+import {
+  authorizationUrl,
+  discover,
+  exchangeCode,
+  fetchUserinfo,
+  groupsOf,
+  normalizeIssuer,
+  pkce,
+  verifyIdToken,
+  type Claims,
+  type OidcConfig,
+} from "./oidc.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
 import {
   firmwareObservation,
@@ -18,6 +30,8 @@ import {
 import {
   firmwareWorkspace,
   scalesWorkspace,
+  accountsSection,
+  oidcSection,
   settingsWorkspace,
   syncPage,
 } from "./integrated_ui.ts";
@@ -39,7 +53,9 @@ import {
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
 import {
+  accountPage,
   dashboardPage,
+  syncTokenPage,
   escapeHtml,
   layout,
   loginPage,
@@ -63,6 +79,8 @@ export interface AppEnv {
   YOW_BOOTSTRAP_TOKEN?: string;
   captureWithings?: (scale: Row) => Promise<string>;
   lookupFirmwareOffer?: (identity: Row) => Promise<Row>;
+  /** Fetch used for OIDC discovery, token and key requests (tests inject one). */
+  oidcFetch?: typeof fetch;
 }
 const SCALE_PATHS = new Set([
   "/once",
@@ -187,6 +205,15 @@ async function run(
     .bind(...args)
     .run();
 }
+async function accountLinks(db: D1Database): Promise<Map<number, Set<number>>> {
+  const links = new Map<number, Set<number>>();
+  for (const row of await rows<{ account_id: number; user_id: number }>(
+    db,
+    "SELECT account_id,user_id FROM account_users",
+  ))
+    links.set(row.account_id, (links.get(row.account_id) ?? new Set()).add(row.user_id));
+  return links;
+}
 async function scaleCount(db: D1Database): Promise<number> {
   return (
     (await one<{ count: number }>(db, "SELECT COUNT(*) AS count FROM scales"))
@@ -254,6 +281,16 @@ type BrowserSession = {
   is_admin: number;
   auth_version: number;
   expires_at: number;
+  account_id?: number | null;
+};
+/** The signed-in browser account. `userIds` are the people it may see. */
+export type Account = {
+  id: number;
+  username: string;
+  role: "admin" | "user";
+  /** Sees every person: an administrator who did not narrow their own view. */
+  all: boolean;
+  userIds: number[];
 };
 async function browserSession(
   db: D1Database,
@@ -296,38 +333,382 @@ async function browserSession(
     cookie: `${SESSION_COOKIE}=${fresh}; HttpOnly; ${new URL(request.url).protocol === "https:" ? "Secure; " : ""}SameSite=Strict; Path=/; Max-Age=86400`,
   };
 }
-async function authenticated(
+/** Turns the pre-accounts shared admin password into the account "admin". */
+async function adminExists(db: D1Database): Promise<boolean> {
+  if (await one(db, "SELECT 1 AS found FROM accounts WHERE role='admin' LIMIT 1"))
+    return true;
+  const legacy = await setting(db, "admin_password");
+  if (!legacy) return false;
+  await db.batch([
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO accounts(username,password_hash,role,created_at) VALUES('admin',?,'admin',?)",
+      )
+      .bind(legacy, now()),
+    db.prepare("DELETE FROM settings WHERE key='admin_password'"),
+  ]);
+  return true;
+}
+async function currentAccount(
   db: D1Database,
   session: BrowserSession,
-): Promise<boolean> {
-  return (
-    session.is_admin === 1 &&
-    session.auth_version === Number((await setting(db, "auth_version")) ?? "0")
+): Promise<Account | null> {
+  if (
+    session.is_admin !== 1 ||
+    session.account_id == null ||
+    session.auth_version !== Number((await setting(db, "auth_version")) ?? "0")
+  )
+    return null;
+  const account = await one<{
+    id: number;
+    username: string;
+    role: string;
+    see_all: number;
+  }>(
+    db,
+    "SELECT id,username,role,see_all FROM accounts WHERE id=? AND disabled=0",
+    session.account_id,
   );
+  if (!account) return null;
+  const people = await rows<{ user_id: number }>(
+    db,
+    "SELECT user_id FROM account_users WHERE account_id=?",
+    account.id,
+  );
+  return {
+    id: account.id,
+    username: account.username,
+    role: account.role === "admin" ? "admin" : "user",
+    all: account.role === "admin" && account.see_all === 1,
+    userIds: people.map((row) => row.user_id),
+  };
+}
+/** Person pages: administrators open every person, other accounts their own.
+ * An administrator's narrowed view only affects the overviews (`userScope`). */
+const canSeeUser = (account: Account, userId: number): boolean =>
+  account.role === "admin" || account.userIds.includes(userId);
+/** SQL fragment limiting `column` to the people an account may see. */
+const userScope = (account: Account, column: string): string =>
+  account.all
+    ? ""
+    : ` AND ${column} IN (${account.userIds.map(Number).join(",") || "NULL"})`;
+type OidcSettings = {
+  enabled: boolean;
+  name: string;
+  issuer: string;
+  clientId: string;
+  hasSecret: boolean;
+  autoCreate: boolean;
+  /** Whether accounts with the role "user" may still sign in with a password. */
+  passwordUsers: boolean;
+  /** Members of this group are administrators; empty means roles are not synced. */
+  adminGroup: string;
+  groupsClaim: string;
+  scopes: string;
+  config: OidcConfig | null;
+};
+async function oidcSettings(db: D1Database): Promise<OidcSettings> {
+  const issuer = (await setting(db, "oidc_issuer")) ?? "";
+  const clientId = (await setting(db, "oidc_client_id")) ?? "";
+  const secret = (await setting(db, "oidc_client_secret")) ?? "";
+  const enabled =
+    (await setting(db, "oidc_enabled")) === "1" &&
+    !!issuer &&
+    !!clientId &&
+    !!secret;
+  return {
+    enabled,
+    name: (await setting(db, "oidc_name")) || "OIDC",
+    issuer,
+    clientId,
+    hasSecret: !!secret,
+    autoCreate: (await setting(db, "oidc_auto_create")) === "1",
+    passwordUsers: (await setting(db, "password_login_users")) !== "0",
+    adminGroup: (await setting(db, "oidc_admin_group")) ?? "",
+    groupsClaim: (await setting(db, "oidc_groups_claim")) || "groups",
+    scopes: (await setting(db, "oidc_scopes")) || "openid profile email",
+    config: enabled ? { issuer, clientId, clientSecret: secret } : null,
+  };
+}
+const peopleByName = async (db: D1Database, name: string): Promise<number[]> =>
+  (
+    await rows<{ id: number }>(
+      db,
+      "SELECT id FROM users WHERE LOWER(name)=LOWER(?) OR LOWER(short_name)=LOWER(?)",
+      name,
+      name,
+    )
+  ).map((row) => row.id);
+/** The scopes to request; the groups scope is added when a group decides the role. */
+const oidcScope = (settings: OidcSettings): string => {
+  const scopes = settings.scopes.split(/\s+/).filter(Boolean);
+  if (settings.adminGroup && !scopes.includes(settings.groupsClaim))
+    scopes.push(settings.groupsClaim);
+  return scopes.join(" ");
+};
+const oidcCookie = (value: string, maxAge: number, secure: boolean) =>
+  `yow_oidc=${value}; HttpOnly; ${secure ? "Secure; " : ""}SameSite=Lax; Path=/login/oidc; Max-Age=${maxAge}`;
+/** The account an OIDC identity signs in as: known subject, pre-provisioned name, or auto-created. */
+async function oidcAccount(
+  db: D1Database,
+  claims: Claims,
+  settings: OidcSettings,
+): Promise<number> {
+  const issuer = settings.issuer;
+  const known = await one<{ id: number; disabled: number }>(
+    db,
+    "SELECT id,disabled FROM accounts WHERE oidc_issuer=? AND oidc_subject=?",
+    issuer,
+    claims.sub,
+  );
+  if (known) {
+    if (known.disabled) throw new Error("This account is disabled");
+    return known.id;
+  }
+  // A prepared account is claimed only by the e-mail address the provider
+  // vouches for: users can often rename themselves, so preferred_username
+  // must not decide who gets an account.
+  const email =
+    claims.email_verified === true && typeof claims.email === "string"
+      ? claims.email.toLowerCase()
+      : "";
+  if (email) {
+    const expected = await one<{ id: number }>(
+      db,
+      "SELECT id FROM accounts WHERE oidc_subject IS NULL AND disabled=0 AND LOWER(oidc_username)=?",
+      email,
+    );
+    if (expected) {
+      await run(
+        db,
+        "UPDATE accounts SET oidc_issuer=?,oidc_subject=? WHERE id=?",
+        issuer,
+        claims.sub,
+        expected.id,
+      );
+      return expected.id;
+    }
+  }
+  if (!settings.autoCreate)
+    throw new Error(
+      "No account is linked to this OIDC login. Ask an administrator.",
+    );
+  const base =
+    (claims.preferred_username || claims.email?.split("@")[0] || "user")
+      .replace(/[\s:\u0000-\u001f]+/gu, ".")
+      .slice(0, 60) || "user";
+  let username = base;
+  for (let n = 2; await one(db, "SELECT id FROM accounts WHERE username=?", username); n++)
+    username = `${base}${n}`;
+  await run(
+    db,
+    "INSERT INTO accounts(username,password_hash,role,oidc_issuer,oidc_subject,oidc_username,created_at) VALUES(?,NULL,'user',?,?,?,?)",
+    username,
+    issuer,
+    claims.sub,
+    email || null,
+    now(),
+  );
+  // New accounts start without people: an administrator links them.
+  return (await one<{ id: number }>(
+    db,
+    "SELECT id FROM accounts WHERE username=?",
+    username,
+  ))!.id;
+}
+/** Another active administrator with a password remains besides `accountId`. */
+async function otherPasswordAdminExists(
+  db: D1Database,
+  accountId: number,
+): Promise<boolean> {
+  return !!(await one(
+    db,
+    "SELECT 1 AS found FROM accounts WHERE role='admin' AND disabled=0 AND password_hash IS NOT NULL AND id<>? LIMIT 1",
+    accountId,
+  ));
+}
+/**
+ * The admin group decides the role at every OIDC login. Group names are
+ * compared exactly. A missing claim never changes a role (the caller passes
+ * null then), and the last administrator with a password is never demoted.
+ */
+async function syncAdminRole(
+  db: D1Database,
+  accountId: number,
+  groups: string[],
+  adminGroup: string,
+): Promise<void> {
+  const wanted = groups.includes(adminGroup) ? "admin" : "user";
+  const account = await one<{ role: string; password_hash: string | null }>(
+    db,
+    "SELECT role,password_hash FROM accounts WHERE id=?",
+    accountId,
+  );
+  if (!account || account.role === wanted) return;
+  if (
+    wanted === "user" &&
+    account.password_hash !== null &&
+    !(await otherPasswordAdminExists(db, accountId))
+  )
+    return;
+  await run(db, "UPDATE accounts SET role=? WHERE id=?", wanted, accountId);
+}
+async function oidcRoute(
+  request: Request,
+  env: AppEnv,
+  db: D1Database,
+  url: URL,
+): Promise<Response> {
+  const settings = await oidcSettings(db);
+  const secure = url.protocol === "https:";
+  const fail = (message: string) =>
+    redirect("/login", message, undefined);
+  if (!settings.config) return fail("OIDC sign-in is not enabled");
+  const redirectUri = `${url.origin}/login/oidc/callback`;
+  try {
+    if (url.pathname === "/login/oidc") {
+      const d = await discover(settings.config.issuer, env.oidcFetch);
+      const state = randomHex(24);
+      const nonce = randomHex(24);
+      const { verifier, challenge } = await pkce();
+      await db.batch([
+        db.prepare("DELETE FROM oidc_logins WHERE expires_at<=?").bind(now()),
+        db
+          .prepare(
+            "INSERT INTO oidc_logins(state_hash,nonce,verifier,expires_at) VALUES(?,?,?,?)",
+          )
+          .bind(await digest(state), nonce, verifier, now() + 600),
+      ]);
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: authorizationUrl(
+            d,
+            settings.config,
+            redirectUri,
+            state,
+            nonce,
+            challenge,
+            oidcScope(settings),
+          ),
+          "Cache-Control": "no-store",
+          "Set-Cookie": oidcCookie(state, 600, secure),
+        },
+      });
+    }
+    // Callback: only the browser that started the login may finish it.
+    if (await authLimit(db, request, "login"))
+      return fail("Too many attempts; try again in ten minutes");
+    const state = url.searchParams.get("state") ?? "";
+    const code = url.searchParams.get("code") ?? "";
+    const cookie =
+      /(?:^|;\s*)yow_oidc=([a-f0-9]{48})(?:;|$)/.exec(
+        request.headers.get("Cookie") ?? "",
+      )?.[1] ?? "";
+    const login = state
+      ? await one<{ nonce: string; verifier: string }>(
+          db,
+          "SELECT nonce,verifier FROM oidc_logins WHERE state_hash=? AND expires_at>?",
+          await digest(state),
+          now(),
+        )
+      : null;
+    // The state is single-use whatever happens next.
+    if (state)
+      await run(
+        db,
+        "DELETE FROM oidc_logins WHERE state_hash=?",
+        await digest(state),
+      );
+    // Cancelled or refused at the provider: not a failed attempt here.
+    if (url.searchParams.has("error"))
+      return fail("OIDC sign-in failed; start again");
+    // RFC 9207: a response that names another issuer is not for this login.
+    const responseIssuer = url.searchParams.get("iss");
+    if (
+      !login ||
+      !code ||
+      !equal(cookie, state) ||
+      (responseIssuer !== null &&
+        responseIssuer.replace(/\/+$/, "") !== settings.config.issuer)
+    ) {
+      await authLimit(db, request, "login", true);
+      return fail("OIDC sign-in failed; start again");
+    }
+    const d = await discover(settings.config.issuer, env.oidcFetch);
+    const tokens = await exchangeCode(
+      d,
+      settings.config,
+      redirectUri,
+      code,
+      login.verifier,
+      env.oidcFetch,
+    );
+    const claims = await verifyIdToken(
+      tokens.idToken,
+      d,
+      settings.config,
+      login.nonce,
+      env.oidcFetch,
+    );
+    // Groups: from the ID token, else from UserInfo (some providers only put them there).
+    let groups: string[] | null = null;
+    if (settings.adminGroup) {
+      groups = groupsOf(claims, settings.groupsClaim);
+      if (groups === null && tokens.accessToken)
+        groups = groupsOf(
+          await fetchUserinfo(d, tokens.accessToken, claims.sub, env.oidcFetch),
+          settings.groupsClaim,
+        );
+    }
+    const accountId = await oidcAccount(db, claims, settings);
+    if (groups !== null) await syncAdminRole(db, accountId, groups, settings.adminGroup);
+    await authLimit(db, request, "login", false);
+    const { row } = await browserSession(db, request);
+    const session = await rotateSession(db, row, accountId, secure);
+    // A page instead of a redirect: the SameSite=Strict session cookie is not
+    // sent while the navigation still started on the identity provider's site.
+    const response = html(
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>YourOwnWeigh</title><p><a href="/">Continue</a></p>`,
+      200,
+      session,
+    );
+    response.headers.append("Set-Cookie", oidcCookie("", 0, secure));
+    return response;
+  } catch (error) {
+    await authLimit(db, request, "login", true);
+    return fail(safeError(error));
+  }
+}
+function validUsername(value: string): string {
+  const name = value.trim();
+  if (!name || name.length > 64 || /[\s:\u0000-\u001f]/u.test(name))
+    throw new Error("Invalid username");
+  return name;
 }
 async function rotateSession(
   db: D1Database,
   old: BrowserSession,
-  admin: boolean,
+  accountId: number | null,
   secure: boolean,
 ): Promise<string> {
   const token = randomHex(32);
-  const authVersion = admin
-    ? Number((await setting(db, "auth_version")) ?? "0")
-    : 0;
+  const authVersion =
+    accountId !== null ? Number((await setting(db, "auth_version")) ?? "0") : 0;
   await db.batch([
     db
       .prepare("DELETE FROM admin_sessions WHERE token_hash=?")
       .bind(old.token_hash),
     db
       .prepare(
-        "INSERT INTO admin_sessions(token_hash,csrf,is_admin,auth_version,expires_at) VALUES(?,?,?,?,?)",
+        "INSERT INTO admin_sessions(token_hash,csrf,is_admin,auth_version,account_id,expires_at) VALUES(?,?,?,?,?,?)",
       )
       .bind(
         await digest(token),
         randomHex(24),
-        admin ? 1 : 0,
+        accountId !== null ? 1 : 0,
         authVersion,
+        accountId,
         now() + 7 * 86400,
       ),
   ]);
@@ -939,6 +1320,21 @@ async function assertShortNameFree(
   if ((await activeByShortName(db, short, exceptId)).length)
     throw new Error(`Short name ${short} is already used by another person`);
 }
+/** Checks an edited person's short name only when an active person changes it,
+ * so people who already share one (from an import) can still be edited. */
+async function assertChangedShortNameFree(
+  db: D1Database,
+  id: number,
+  short: string,
+): Promise<void> {
+  const current = await one<{ short_name: string; active: number }>(
+    db,
+    "SELECT short_name,active FROM users WHERE id=?",
+    id,
+  );
+  if (current?.active && current.short_name.toUpperCase() !== short)
+    await assertShortNameFree(db, short, id);
+}
 
 // Failed attempts only: ordinary household polling never consumes this budget.
 async function authLimit(
@@ -978,36 +1374,83 @@ async function authLimit(
   );
   return (row?.attempts ?? 0) >= 20;
 }
-async function readingsAuthorized(
+/** Who a Sync API caller is: the whole household or only some people. */
+type SyncScope = { all: true } | { all: false; userIds: number[] };
+/**
+ * Basic auth with an account name and its password sees that account's people
+ * (every person for an admin). The legacy name "reader" keeps whole-household
+ * access with the Sync API password, or with an admin password when the Sync
+ * API shares the admin login.
+ */
+async function readingsScope(
   db: D1Database,
   request: Request,
-): Promise<boolean> {
-  if (await authLimit(db, request, "sync")) return false;
-  const separate =
-    (await setting(db, "sync_password_mode")) === "separate" ||
-    ((await setting(db, "sync_password_mode")) === null &&
-      !!(await setting(db, "api_password")));
-  const encoded = await setting(
-    db,
-    separate ? "api_password" : "admin_password",
-  );
+): Promise<SyncScope | null> {
+  if (await authLimit(db, request, "sync")) return null;
   const authorization = request.headers.get("Authorization") ?? "";
   if (/^Basic /i.test(authorization)) {
     try {
       const decoded = atob(authorization.slice(6));
       const colon = decoded.indexOf(":");
-      const valid =
-        colon > 0 &&
-        decoded.slice(0, colon) === "reader" &&
-        (await passwordMatches(decoded.slice(colon + 1), encoded));
-      await authLimit(db, request, "sync", !valid);
-      return valid;
+      const name = colon > 0 ? decoded.slice(0, colon) : "";
+      const password = colon > 0 ? decoded.slice(colon + 1) : "";
+      const scope = name ? await syncScope(db, name, password) : null;
+      await authLimit(db, request, "sync", !scope);
+      return scope;
     } catch {
       /* Invalid base64 is unauthenticated. */
     }
   }
   await authLimit(db, request, "sync", true);
-  return false;
+  return null;
+}
+async function syncScope(
+  db: D1Database,
+  name: string,
+  password: string,
+): Promise<SyncScope | null> {
+  await adminExists(db); // folds a pre-accounts admin password into an account
+  const mode = await setting(db, "sync_password_mode");
+  const separate =
+    mode === "separate" || (mode === null && !!(await setting(db, "api_password")));
+  const account = await one<{
+    id: number;
+    role: string;
+    see_all: number;
+    password_hash: string | null;
+    sync_token_hash: string | null;
+  }>(
+    db,
+    "SELECT id,role,see_all,password_hash,sync_token_hash FROM accounts WHERE username=? AND disabled=0",
+    name,
+  );
+  // The account password, or the Sync token of an account that has no password.
+  if (
+    account &&
+    ((await passwordMatches(password, account.password_hash)) ||
+      (!!account.sync_token_hash &&
+        equal(await digest(password), account.sync_token_hash)))
+  ) {
+    if (account.role === "admin" && account.see_all === 1) return { all: true };
+    const people = await rows<{ user_id: number }>(
+      db,
+      "SELECT user_id FROM account_users WHERE account_id=?",
+      account.id,
+    );
+    return { all: false, userIds: people.map((row) => row.user_id) };
+  }
+  if (name !== "reader") return null;
+  if (separate)
+    return (await passwordMatches(password, await setting(db, "api_password")))
+      ? { all: true }
+      : null;
+  for (const admin of await rows<{ password_hash: string | null }>(
+    db,
+    "SELECT password_hash FROM accounts WHERE role='admin' AND disabled=0",
+  ))
+    if (await passwordMatches(password, admin.password_hash))
+      return { all: true };
+  return null;
 }
 function readingsUnauthorized(): Response {
   return Response.json(
@@ -1022,6 +1465,17 @@ function readingsUnauthorized(): Response {
   );
 }
 async function resolveApiUser(
+  db: D1Database,
+  userRef: string,
+  scope: SyncScope,
+): Promise<{ id: number; name: string } | Response> {
+  const user = await resolveApiPerson(db, userRef);
+  // An account never learns whether a person outside its scope exists.
+  if (user instanceof Response || scope.all || scope.userIds.includes(user.id))
+    return user;
+  return json({ error: "Unknown user" }, 404);
+}
+async function resolveApiPerson(
   db: D1Database,
   userRef: string,
 ): Promise<{ id: number; name: string } | Response> {
@@ -1052,8 +1506,9 @@ async function readingsApi(
   userRef: string,
   includeMetrics = false,
 ): Promise<Response> {
-  if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
-  const user = await resolveApiUser(db, userRef);
+  const scope = await readingsScope(db, request);
+  if (!scope) return readingsUnauthorized();
+  const user = await resolveApiUser(db, userRef, scope);
   if (user instanceof Response) return user;
   const userId = user.id;
   const limit = Number(url.searchParams.get("limit") ?? "100");
@@ -1159,8 +1614,9 @@ async function healthSyncApi(
   userRef: string,
   operation: string,
 ): Promise<Response> {
-  if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
-  const user = await resolveApiUser(db, userRef);
+  const scope = await readingsScope(db, request);
+  if (!scope) return readingsUnauthorized();
+  const user = await resolveApiUser(db, userRef, scope);
   if (user instanceof Response) return user;
   const userId = user.id;
   if (operation === "ack") {
@@ -1648,12 +2104,13 @@ export async function handleApp(
     }
   }
   if (path === "/api/users" && method === "GET") {
-    if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
+    const scope = await readingsScope(db, request);
+    if (!scope) return readingsUnauthorized();
     return json({
       users: (
         await rows<{ id: number; name: string; short_name: string }>(
           db,
-          "SELECT id,name,short_name FROM users WHERE active=1 ORDER BY id",
+          `SELECT id,name,short_name FROM users WHERE active=1${scope.all ? "" : ` AND id IN (${scope.userIds.map(Number).join(",") || "NULL"})`} ORDER BY id`,
         )
       ).map((u) => ({ id: u.id, name: u.name, short_name: u.short_name })),
     });
@@ -1684,7 +2141,12 @@ export async function handleApp(
       ? env.bridgeRequest(request, null)
       : json({ error: "Bridge is unavailable" }, 503);
   }
-  const adminConfigured = !!(await setting(db, "admin_password"));
+  if (
+    method === "GET" &&
+    (path === "/login/oidc" || path === "/login/oidc/callback")
+  )
+    return oidcRoute(request, env, db, url);
+  const adminConfigured = await adminExists(db);
   if (!cookieValue(request) && path !== "/setup" && path !== "/login") {
     return redirect(adminConfigured ? "/login" : "/setup");
   }
@@ -1701,9 +2163,12 @@ export async function handleApp(
   }
   const { row: browser, cookie } = await browserSession(db, request);
   const csrf = browser.csrf;
-  const loggedIn = await authenticated(db, browser);
+  const account = await currentAccount(db, browser);
+  const loggedIn = account !== null;
+  const isAdmin = account?.role === "admin";
   if (path.startsWith("/api/bridge/")) {
     if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (!isAdmin) return json({ error: "Administrator access required" }, 403);
     if (
       request.headers.get("Origin") !== url.origin &&
       (method === "POST" || path.endsWith("/ui/socket"))
@@ -1725,6 +2190,7 @@ export async function handleApp(
     path === "/api/config/time"
   ) {
     if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (!isAdmin) return json({ error: "Administrator access required" }, 403);
     if (
       method === "POST" &&
       (!equal(request.headers.get("X-CSRF-Token") ?? "", csrf) ||
@@ -1749,7 +2215,7 @@ export async function handleApp(
   const t = translator(language);
   const page = (title: string, body: string, active = "") =>
     html(
-      layout(title, body, csrf, loggedIn, notice, active, language),
+      layout(title, body, csrf, account, notice, active, language),
       200,
       cookie,
     );
@@ -1757,6 +2223,7 @@ export async function handleApp(
     redirect(location, message, cookie);
   if (path.startsWith("/api/backup/")) {
     if (!loggedIn) return json({ error: "Sign in first" }, 401);
+    if (!isAdmin) return json({ error: "Administrator access required" }, 403);
     try {
       if (path === "/api/backup/export" && method === "GET")
         return new Response(JSON.stringify(await exportBackup(db), null, 2), {
@@ -1796,8 +2263,8 @@ export async function handleApp(
             )
             .join(
               "",
-            )}</dl><form action="/api/backup/commit" method="post"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="import_id" value="${staged.id}"><input type="hidden" name="digest" value="${staged.digest}"><label><input type="radio" name="mode" value="merge" checked> ${T("backup.merge")}</label><label><input type="radio" name="mode" value="replace"> ${T("backup.replace")}</label><p>${T("backup.replaceHint")} <a href="/api/backup/export">${T("backup.exportFirst")}</a>.</p>${staged.hasAccess ? `<label><input type="checkbox" name="restore_access" value="1"> ${T("backup.restoreAccess")}</label>` : ""}<label><input type="checkbox" name="confirmed" value="1" required> ${T("backup.confirmed")}</label><div class="dialog-actions"><button>${T("backup.importButton")}</button><a href="/settings">${T("common.cancel")}</a></div></form></section>`,
-          "/settings",
+            )}</dl><form action="/api/backup/commit" method="post"><input type="hidden" name="_csrf" value="${csrf}"><input type="hidden" name="import_id" value="${staged.id}"><input type="hidden" name="digest" value="${staged.digest}"><label><input type="radio" name="mode" value="merge" checked> ${T("backup.merge")}</label><label><input type="radio" name="mode" value="replace"> ${T("backup.replace")}</label><p>${T("backup.replaceHint")} <a href="/api/backup/export">${T("backup.exportFirst")}</a>.</p>${staged.hasAccess ? `<label><input type="checkbox" name="restore_access" value="1"> ${T("backup.restoreAccess")}</label>` : ""}<label><input type="checkbox" name="confirmed" value="1" required> ${T("backup.confirmed")}</label><div class="dialog-actions"><button>${T("backup.importButton")}</button><a href="/admin">${T("common.cancel")}</a></div></form></section>`,
+          "/admin",
         );
       }
       if (path === "/api/backup/commit") {
@@ -1818,7 +2285,7 @@ export async function handleApp(
             browser.token_hash,
           );
         return go(
-          restore ? "/login" : "/settings",
+          restore ? "/login" : "/admin",
           restore
             ? "Backup restored. Sign in with the backup’s admin password."
             : "Backup imported. Current passwords retained.",
@@ -1827,8 +2294,8 @@ export async function handleApp(
     } catch (error) {
       return page(
         t("backup.failedTitle"),
-        `<section><h1>${escapeHtml(t("backup.failedTitle"))}</h1><p>${escapeHtml(translateMessage(safeError(error), language))}</p><a href="/settings">${escapeHtml(t("backup.backToSettings"))}</a></section>`,
-        "/settings",
+        `<section><h1>${escapeHtml(t("backup.failedTitle"))}</h1><p>${escapeHtml(translateMessage(safeError(error), language))}</p><a href="/admin">${escapeHtml(t("backup.backToSettings"))}</a></section>`,
+        "/admin",
       );
     }
     return json({ error: "Not found" }, 404);
@@ -1837,16 +2304,36 @@ export async function handleApp(
     const submitted = await request.formData();
     if (!equal(formText(submitted, "_csrf"), csrf))
       return new Response("Invalid CSRF token", { status: 403 });
+    if (
+      account &&
+      path === "/account" &&
+      formText(submitted, "purpose") === "sync_token"
+    ) {
+      // Shown once: only a hash is stored.
+      const token = `yow_${randomHex(24)}`;
+      await run(
+        db,
+        "UPDATE accounts SET sync_token_hash=? WHERE id=?",
+        await digest(token),
+        account.id,
+      );
+      return page(
+        t("nav.account"),
+        syncTokenPage(token, account.username, language),
+        "/account",
+      );
+    }
     return browserPost(
       request,
       db,
       path,
       submitted,
       browser,
-      loggedIn,
+      account,
       cookie,
       env.YOW_BOOTSTRAP_TOKEN,
       env.captureWithings,
+      env.oidcFetch,
     );
   }
   if (method !== "GET")
@@ -1859,15 +2346,86 @@ export async function handleApp(
     );
   }
   if (path === "/setup") return go("/login");
-  if (path === "/login")
-    return loggedIn
-      ? go("/")
-      : page(t("auth.signIn"), loginPage(csrf, t));
-  if (!loggedIn) return go("/login");
+  if (path === "/login") {
+    if (loggedIn) return go("/");
+    const oidc = await oidcSettings(db);
+    return page(
+      t("auth.signIn"),
+      loginPage(
+        csrf,
+        t,
+        oidc.enabled
+          ? { name: oidc.name, passwordUsers: oidc.passwordUsers }
+          : undefined,
+      ),
+    );
+  }
+  if (!account) return go("/login");
+  if (
+    !isAdmin &&
+    !["/", "/readings", "/sync", "/account"].includes(path) &&
+    !/^\/users\/\d+\/readings$/.test(path)
+  )
+    return go("/", "Administrator access required");
+  if (path === "/admin") {
+    const oidc = await oidcSettings(db);
+    return page(
+      t("nav.admin"),
+      `<section class="page-heading"><h1>${escapeHtml(t("nav.admin"))}</h1></section>` +
+        settingsWorkspace(
+          csrf,
+          (await setting(db, "display_weight_unit")) ?? "kg",
+          (await setting(db, "sync_password_mode")) === "separate" ||
+            ((await setting(db, "sync_password_mode")) === null &&
+              !!(await setting(db, "api_password"))),
+          languagePreference,
+          language,
+        ) +
+        accountsSection(
+          csrf,
+          await rows(
+            db,
+            "SELECT id,username,role,disabled,see_all,oidc_username,oidc_subject IS NOT NULL AS oidc_linked,password_hash IS NOT NULL AS has_password FROM accounts ORDER BY username",
+          ),
+          await accountLinks(db),
+          await rows(db, "SELECT id,name FROM users ORDER BY name,id"),
+          account.id,
+          language,
+          oidc.enabled,
+        ) +
+        oidcSection(
+          csrf,
+          // The card shows the switch as saved, also while settings are missing.
+          { ...oidc, enabled: (await setting(db, "oidc_enabled")) === "1" },
+          `${url.origin}/login/oidc/callback`,
+          language,
+        ),
+      "/admin",
+    );
+  }
+  if (path === "/account")
+    return page(
+      t("nav.account"),
+      accountPage(
+        account,
+        await rows(
+          db,
+          `SELECT * FROM users WHERE 1=1${userScope(account, "id")} ORDER BY name,id`,
+        ),
+        csrf,
+        language,
+        !!(await one(
+          db,
+          "SELECT 1 AS found FROM accounts WHERE id=? AND sync_token_hash IS NOT NULL",
+          account.id,
+        )),
+      ),
+      "/account",
+    );
   if (path === "/") {
     const users = await rows(
       db,
-      "SELECT * FROM users WHERE active=1 ORDER BY id",
+      `SELECT * FROM users WHERE active=1${userScope(account, "id")} ORDER BY id`,
     );
     const cards = [];
     for (const user of users) {
@@ -1896,7 +2454,9 @@ export async function handleApp(
         (await setting(db, "display_weight_unit")) ?? "kg",
         await rows(
           db,
-          "SELECT label,model,battery_level,last_session_at FROM scales ORDER BY label,id",
+          account.all
+            ? "SELECT label,model,battery_level,last_session_at FROM scales ORDER BY label,id"
+            : `SELECT DISTINCT s.id,s.label,s.model,s.battery_level,s.last_session_at FROM scales s JOIN scale_users su ON su.scale_id=s.id WHERE 1=1${userScope(account, "su.user_id")} ORDER BY s.label,s.id`,
         ),
         language,
       ),
@@ -1904,20 +2464,23 @@ export async function handleApp(
     );
   }
   if (path === "/readings") {
-    const metrics = await observedMetrics(db);
+    const metrics = await observedMetrics(
+      db,
+      account.all ? undefined : { userIds: account.userIds, unassigned: true },
+    );
     const metric =
       metrics.find((m) => m.type === Number(url.searchParams.get("metric")))
         ?.type ?? 1;
     const users = await rows(
       db,
-      "SELECT id,name,active FROM users ORDER BY name,id",
+      `SELECT id,name,active FROM users WHERE 1=1${isAdmin ? "" : userScope(account, "id")} ORDER BY name,id`,
     );
     const readings = await rows(
       db,
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
       h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
-      WHERE ${readingHasMetricSql(metric)}
+      WHERE ${readingHasMetricSql(metric)}${account.all ? "" : ` AND (r.user_id IS NULL OR r.user_id IN (${account.userIds.map(Number).join(",") || "NULL"}))`}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
     );
@@ -1932,6 +2495,13 @@ export async function handleApp(
         metric,
         language,
         severalScales(await scaleCount(db)),
+        isAdmin,
+        (
+          await one<{ count: number }>(
+            db,
+            `SELECT COUNT(*) AS count FROM users WHERE 1=1${userScope(account, "id")}`,
+          )
+        )?.count ?? 0,
       ),
       "/readings",
     );
@@ -1940,7 +2510,8 @@ export async function handleApp(
   if (userReadings) {
     const id = Number(userReadings[1]);
     const user = await one(db, "SELECT * FROM users WHERE id=?", id);
-    if (!user) return new Response("Not Found", { status: 404 });
+    if (!user || !canSeeUser(account, id))
+      return new Response("Not Found", { status: 404 });
     const metrics = await observedMetrics(db, id);
     const metric =
       metrics.find((m) => m.type === Number(url.searchParams.get("metric")))
@@ -2122,45 +2693,259 @@ export async function handleApp(
       t("nav.sync"),
       syncPage(
         url.origin,
-        await rows(db, "SELECT * FROM users WHERE active=1 ORDER BY name"),
+        await rows(
+          db,
+          `SELECT * FROM users WHERE active=1${userScope(account, "id")} ORDER BY name`,
+        ),
         language,
+        account.username,
       ),
       "/sync",
     );
-  if (path === "/preferences" || path === "/settings") {
-    const mode = await setting(db, "sync_password_mode");
-    return page(
-      t("nav.settings"),
-      settingsWorkspace(
-        csrf,
-        (await setting(db, "display_weight_unit")) ?? "kg",
-        mode === "separate" ||
-          (mode === null && !!(await setting(db, "api_password"))),
-        languagePreference,
-        language,
-      ),
-      "/settings",
-    );
-  }
+  if (path === "/preferences" || path === "/settings") return go("/admin");
   return new Response("Not Found", { status: 404 });
 }
 
+async function verifyAccountPassword(
+  db: D1Database,
+  accountId: number,
+  password: string,
+): Promise<boolean> {
+  const row = await one<{ password_hash: string | null }>(
+    db,
+    "SELECT password_hash FROM accounts WHERE id=? AND disabled=0",
+    accountId,
+  );
+  return passwordMatches(password, row?.password_hash ?? null);
+}
+/** Sets a new password and signs the account out everywhere else. */
+async function changeOwnPassword(
+  db: D1Database,
+  account: Account,
+  session: BrowserSession,
+  form: FormData,
+): Promise<void> {
+  if (
+    !(await verifyAccountPassword(db, account.id, formText(form, "current")))
+  )
+    throw new Error("Current password is incorrect");
+  if (formText(form, "new") !== formText(form, "confirm"))
+    throw new Error("New passwords do not match");
+  const encoded = await passwordHash(formText(form, "new"));
+  await db.batch([
+    db
+      .prepare("UPDATE accounts SET password_hash=? WHERE id=?")
+      .bind(encoded, account.id),
+    db
+      .prepare("DELETE FROM admin_sessions WHERE account_id=? AND token_hash<>?")
+      .bind(account.id, session.token_hash),
+  ]);
+}
+/** Keeps only ids of people that exist. */
+async function existingPeople(
+  db: D1Database,
+  form: FormData,
+): Promise<number[]> {
+  const ids = [
+    ...new Set(
+      form
+        .getAll("people")
+        .map(Number)
+        .filter((id) => Number.isSafeInteger(id) && id > 0),
+    ),
+  ];
+  if (!ids.length) return [];
+  const found = await rows<{ id: number }>(
+    db,
+    `SELECT id FROM users WHERE id IN (${ids.map(() => "?").join(",")})`,
+    ...ids,
+  );
+  return found.map((row) => row.id);
+}
+const linkPeople = (db: D1Database, accountId: number, ids: number[]) =>
+  ids.map((id) =>
+    db
+      .prepare("INSERT OR IGNORE INTO account_users(account_id,user_id) VALUES(?,?)")
+      .bind(accountId, id),
+  );
+/** The verified e-mail an OIDC login must report to claim a prepared account. */
+function oidcEmail(form: FormData): string {
+  const email = formText(form, "oidc_username").trim().toLowerCase();
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)))
+    throw new Error("Enter the e-mail address the OIDC provider reports");
+  return email;
+}
+/** Admin-only account management: create, edit and delete. */
+async function accountsPost(
+  db: D1Database,
+  path: string,
+  form: FormData,
+  self: Account,
+  go: (location: string, message?: string) => Response,
+): Promise<Response> {
+  if (path === "/accounts") {
+    const username = validUsername(formText(form, "username"));
+    const role = formText(form, "role") === "admin" ? "admin" : "user";
+    const oidcName = oidcEmail(form);
+    const password = formText(form, "password");
+    // Without a password the account signs in through OIDC only.
+    if (!password) {
+      if (role === "admin" && !(await otherPasswordAdminExists(db, -1)))
+        throw new Error("At least one administrator must have a password");
+      if (!oidcName || !(await oidcSettings(db)).enabled)
+        throw new Error(
+          "A password, or an OIDC e-mail with OIDC enabled, is required",
+        );
+    }
+    const encoded = password ? await passwordHash(password) : null;
+    if (await one(db, "SELECT id FROM accounts WHERE username=?", username))
+      throw new Error("Username is already taken");
+    await run(
+      db,
+      "INSERT INTO accounts(username,password_hash,role,see_all,oidc_username,created_at) VALUES(?,?,?,?,?,?)",
+      username,
+      encoded,
+      role,
+      formText(form, "see_all") === "1" ? 1 : 0,
+      oidcName || null,
+      now(),
+    );
+    const created = (await one<{ id: number }>(
+      db,
+      "SELECT id FROM accounts WHERE username=?",
+      username,
+    ))!;
+    let people = await existingPeople(db, form);
+    // Nobody picked: link the people whose name or short name equals the username.
+    if (!people.length && role === "user")
+      people = await peopleByName(db, username);
+    if (people.length) await db.batch(linkPeople(db, created.id, people));
+    return go(
+      "/admin",
+      role === "user" && !people.length
+        ? "Account saved. No person matches the username yet; link people by editing the account."
+        : "Account created",
+    );
+  }
+  const match = /^\/accounts\/(\d+)(\/delete)?$/.exec(path)!;
+  const id = Number(match[1]);
+  const target = await one<{
+    id: number;
+    role: string;
+    disabled: number;
+    password_hash: string | null;
+    oidc_subject: string | null;
+  }>(
+    db,
+    "SELECT id,role,disabled,password_hash,oidc_subject FROM accounts WHERE id=?",
+    id,
+  );
+  if (!target) return new Response("Not Found", { status: 404 });
+  const own = id === self.id;
+  if (match[2]) {
+    if (own) throw new Error("You cannot change your own role, block or delete your own account here");
+    if (target.role === "admin" && !(await otherPasswordAdminExists(db, id)))
+      throw new Error("At least one administrator must have a password");
+    await db.batch([
+      db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
+      db.prepare("DELETE FROM accounts WHERE id=?").bind(id),
+    ]);
+    return go("/admin", "Account deleted");
+  }
+  const role = own
+    ? target.role
+    : formText(form, "role") === "admin"
+      ? "admin"
+      : "user";
+  const disabled = own ? 0 : formText(form, "disabled") === "1" ? 1 : 0;
+  if (
+    target.role === "admin" &&
+    (role !== "admin" || disabled) &&
+    !(await otherPasswordAdminExists(db, id))
+  )
+    throw new Error("At least one administrator must have a password");
+  // Your own password changes on the account page, which keeps this session.
+  const password = own ? "" : formText(form, "password");
+  const encoded = password ? await passwordHash(password) : null;
+  const oidcName = oidcEmail(form);
+  const removePassword = formText(form, "remove_password") === "1";
+  if (removePassword && password)
+    throw new Error("Choose either a new password or removing the password");
+  const unlink = formText(form, "unlink_oidc") === "1";
+  if (
+    removePassword &&
+    (!(oidcName || (target.oidc_subject && !unlink)) ||
+      !(await oidcSettings(db)).enabled)
+  )
+    throw new Error(
+      "A password can only be removed when OIDC is enabled and the account has an OIDC login",
+    );
+  if (
+    role === "admin" &&
+    (removePassword || (!password && !target.password_hash)) &&
+    !(await otherPasswordAdminExists(db, id))
+  )
+    throw new Error("At least one administrator must have a password");
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE accounts SET role=?,disabled=?,see_all=?,oidc_username=? WHERE id=?",
+      )
+      .bind(
+        role,
+        disabled,
+        formText(form, "see_all") === "1" ? 1 : 0,
+        oidcName || null,
+        id,
+      ),
+    ...(unlink
+      ? [
+          db
+            .prepare(
+              "UPDATE accounts SET oidc_issuer=NULL,oidc_subject=NULL WHERE id=?",
+            )
+            .bind(id),
+        ]
+      : []),
+    ...(removePassword
+      ? [
+          db
+            .prepare("UPDATE accounts SET password_hash=NULL WHERE id=?")
+            .bind(id),
+          db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
+        ]
+      : []),
+    ...(encoded
+      ? [
+          db
+            .prepare("UPDATE accounts SET password_hash=? WHERE id=?")
+            .bind(encoded, id),
+          db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
+        ]
+      : []),
+    db.prepare("DELETE FROM account_users WHERE account_id=?").bind(id),
+    ...linkPeople(db, id, await existingPeople(db, form)),
+  ]);
+  return go("/admin", "Account saved");
+}
 async function browserPost(
   request: Request,
   db: D1Database,
   path: string,
   form: FormData,
   session: BrowserSession,
-  loggedIn: boolean,
+  account: Account | null,
   cookie?: string,
   bootstrapToken?: string,
   captureWithings?: (scale: Row) => Promise<string>,
+  oidcFetch?: typeof fetch,
 ): Promise<Response> {
   const go = (location: string, message = "", replacement = cookie) =>
     redirect(location, message, replacement);
   const secure = new URL(request.url).protocol === "https:";
+  const loggedIn = account !== null;
   if (path === "/setup") {
-    if (await setting(db, "admin_password")) return go("/login");
+    if (await adminExists(db)) return go("/login");
     if (bootstrapToken && session.is_admin !== 2) {
       if (await authLimit(db, request, "bootstrap"))
         return go("/setup", "Too many attempts; try again in ten minutes");
@@ -2191,6 +2976,7 @@ async function browserPost(
     if (formText(form, "password") !== formText(form, "confirm"))
       return go("/setup", "Passwords do not match");
     try {
+      const username = validUsername(formText(form, "username") || "admin");
       const encoded = await passwordHash(formText(form, "password"));
       const separate = formText(form, "separate_sync") === "1";
       if (
@@ -2201,68 +2987,191 @@ async function browserPost(
       const syncHash = separate
         ? await passwordHash(formText(form, "sync_password"))
         : null;
+      const first =
+        "(SELECT password_hash FROM accounts WHERE role='admin' ORDER BY id LIMIT 1)=?";
       const inserted = await db.batch([
         db
           .prepare(
-            "INSERT OR IGNORE INTO settings(key,value) VALUES('admin_password',?)",
+            "INSERT INTO accounts(username,password_hash,role,created_at) SELECT ?,?,'admin',? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE role='admin')",
           )
-          .bind(encoded),
+          .bind(username, encoded, now()),
         db.prepare(
           "INSERT OR IGNORE INTO settings(key,value) VALUES('auth_version','1')",
         ),
         db
           .prepare(
-            "INSERT OR IGNORE INTO settings(key,value) SELECT 'sync_password_mode',? WHERE (SELECT value FROM settings WHERE key='admin_password')=?",
+            `INSERT OR IGNORE INTO settings(key,value) SELECT 'sync_password_mode',? WHERE ${first}`,
           )
           .bind(separate ? "separate" : "shared", encoded),
         ...(syncHash
           ? [
               db
                 .prepare(
-                  "INSERT OR IGNORE INTO settings(key,value) SELECT 'api_password',? WHERE (SELECT value FROM settings WHERE key='admin_password')=?",
+                  `INSERT OR IGNORE INTO settings(key,value) SELECT 'api_password',? WHERE ${first}`,
                 )
                 .bind(syncHash, encoded),
             ]
           : []),
       ]);
       if (inserted[0].meta.changes !== 1) return go("/login");
+      const created = await one<{ id: number }>(
+        db,
+        "SELECT id FROM accounts WHERE username=?",
+        username,
+      );
       return go(
         "/",
         "Administration password set",
-        await rotateSession(db, session, true, secure),
+        await rotateSession(db, session, created!.id, secure),
       );
     } catch (error) {
       return go("/setup", safeError(error));
     }
   }
   if (path === "/login") {
-    const encoded = await setting(db, "admin_password");
-    if (!encoded) return go("/setup");
+    if (!(await adminExists(db))) return go("/setup");
     if (await authLimit(db, request, "login"))
       return go("/login", "Too many attempts; try again in ten minutes");
-    if (!(await passwordMatches(formText(form, "password"), encoded))) {
+    const candidate = await one<{
+      id: number;
+      role: string;
+      password_hash: string | null;
+    }>(
+      db,
+      "SELECT id,role,password_hash FROM accounts WHERE username=? AND disabled=0",
+      formText(form, "username").trim(),
+    );
+    const oidc = await oidcSettings(db);
+    if (
+      !candidate ||
+      // Administrators always keep the password as a fallback.
+      (candidate.role !== "admin" && oidc.enabled && !oidc.passwordUsers) ||
+      !(await passwordMatches(
+        formText(form, "password"),
+        candidate.password_hash,
+      ))
+    ) {
       await authLimit(db, request, "login", true);
-      return go("/login", "Invalid password");
+      return go("/login", "Invalid username or password");
     }
     await authLimit(db, request, "login", false);
-    return go("/", "Signed in", await rotateSession(db, session, true, secure));
+    return go(
+      "/",
+      "Signed in",
+      await rotateSession(db, session, candidate.id, secure),
+    );
   }
-  if (!loggedIn) return go("/login");
+  if (!account) return go("/login");
   if (path === "/logout")
     return go(
       "/login",
       "Signed out",
-      await rotateSession(db, session, false, secure),
+      await rotateSession(db, session, null, secure),
     );
 
+  if (
+    account.role !== "admin" &&
+    path !== "/account" &&
+    !/^\/readings\/\d+\/assign$/.test(path) &&
+    !/^\/users\/\d+$/.test(path)
+  )
+    return go("/", "Administrator access required");
+
   try {
+    if (path === "/account") {
+      if (formText(form, "purpose") === "sync_token_revoke") {
+        await run(
+          db,
+          "UPDATE accounts SET sync_token_hash=NULL WHERE id=?",
+          account.id,
+        );
+        return go("/account", "Sync token revoked");
+      }
+      if (formText(form, "purpose") === "username") {
+        const username = validUsername(formText(form, "username"));
+        if (
+          await one(
+            db,
+            "SELECT id FROM accounts WHERE username=? AND id<>?",
+            username,
+            account.id,
+          )
+        )
+          throw new Error("Username is already taken");
+        await run(
+          db,
+          "UPDATE accounts SET username=? WHERE id=?",
+          username,
+          account.id,
+        );
+        return go("/account", "Username changed");
+      }
+      await changeOwnPassword(db, account, session, form);
+      return go("/account", "Password changed; other sessions were signed out");
+    }
+    if (path === "/oidc") {
+      const enabled = formText(form, "enabled") === "1";
+      const issuerText = formText(form, "issuer").trim();
+      const issuer = issuerText ? normalizeIssuer(issuerText) : "";
+      const clientId = formText(form, "client_id").trim().slice(0, 256);
+      const secret =
+        formText(form, "client_secret") ||
+        (await setting(db, "oidc_client_secret")) ||
+        "";
+      if (enabled) {
+        if (!issuer || !clientId || !secret)
+          throw new Error("OIDC needs an issuer, a client ID and a client secret");
+        await discover(issuer, oidcFetch);
+      }
+      await db.batch([
+        saveSetting(db, "oidc_enabled", enabled ? "1" : "0"),
+        saveSetting(
+          db,
+          "oidc_name",
+          formText(form, "name").trim().slice(0, 40) || "OIDC",
+        ),
+        saveSetting(db, "oidc_issuer", issuer),
+        saveSetting(db, "oidc_client_id", clientId),
+        saveSetting(db, "oidc_client_secret", secret),
+        saveSetting(
+          db,
+          "oidc_auto_create",
+          formText(form, "auto_create") === "1" ? "1" : "0",
+        ),
+        saveSetting(
+          db,
+          "password_login_users",
+          formText(form, "password_users") === "1" ? "1" : "0",
+        ),
+        saveSetting(
+          db,
+          "oidc_admin_group",
+          formText(form, "admin_group").trim().slice(0, 200),
+        ),
+        saveSetting(
+          db,
+          "oidc_groups_claim",
+          formText(form, "groups_claim").trim().slice(0, 64) || "groups",
+        ),
+        saveSetting(
+          db,
+          "oidc_scopes",
+          formText(form, "scopes").trim().slice(0, 200) ||
+            "openid profile email",
+        ),
+      ]);
+      return go("/admin", "OIDC settings saved");
+    }
+    if (path === "/accounts" || /^\/accounts\/\d+(\/delete)?$/.test(path))
+      return await accountsPost(db, path, form, account, go);
     if (path === "/settings") {
       const purpose = formText(form, "purpose");
       if (purpose === "sync_password") {
         if (
-          !(await passwordMatches(
+          !(await verifyAccountPassword(
+            db,
+            account.id,
             formText(form, "current_admin"),
-            await setting(db, "admin_password"),
           ))
         )
           throw new Error("Current admin password is incorrect");
@@ -2283,7 +3192,7 @@ async function browserPost(
             : db.prepare("DELETE FROM settings WHERE key='api_password'"),
         ]);
         return go(
-          "/settings",
+          "/admin",
           separate
             ? "Separate Sync API password saved"
             : "Sync API now uses the admin password",
@@ -2291,38 +3200,29 @@ async function browserPost(
       }
       if (!["admin_password", "api_password"].includes(purpose))
         return new Response("Bad Request", { status: 400 });
-      const old = await setting(db, "admin_password");
-      const current = formText(
-        form,
-        purpose === "admin_password" ? "current" : "current_admin",
-      );
-      if (!(await passwordMatches(current, old)))
+      if (purpose === "admin_password") {
+        await changeOwnPassword(db, account, session, form);
+        return go(
+          "/account",
+          "Admin password changed; other sessions were signed out",
+        );
+      }
+      if (
+        !(await verifyAccountPassword(
+          db,
+          account.id,
+          formText(form, "current_admin"),
+        ))
+      )
         throw new Error("Current admin password is incorrect");
       if (formText(form, "new") !== formText(form, "confirm"))
         throw new Error("New passwords do not match");
       const encoded = await passwordHash(formText(form, "new"));
-      if (purpose === "admin_password") {
-        const nextVersion =
-          Number((await setting(db, "auth_version")) ?? "0") + 1;
-        await db.batch([
-          saveSetting(db, "admin_password", encoded),
-          saveSetting(db, "auth_version", String(nextVersion)),
-          db
-            .prepare(
-              "UPDATE admin_sessions SET auth_version=? WHERE token_hash=?",
-            )
-            .bind(nextVersion, session.token_hash),
-        ]);
-        return go(
-          "/settings",
-          "Admin password changed; other sessions were signed out",
-        );
-      }
       await db.batch([
         saveSetting(db, "api_password", encoded),
         saveSetting(db, "sync_password_mode", "separate"),
       ]);
-      return go("/settings", "Readings API password set");
+      return go("/admin", "Readings API password set");
     }
     if (path === "/preferences") {
       const unit = formText(form, "weight_unit");
@@ -2337,7 +3237,7 @@ async function browserPost(
         saveSetting(db, "display_weight_unit", unit),
         saveSetting(db, "display_language", preference),
       ]);
-      return go("/settings", "Display settings saved");
+      return go("/admin", "Display settings saved");
     }
     if (path === "/scales") {
       const label = formText(form, "label").trim();
@@ -2847,8 +3747,34 @@ async function browserPost(
     const userPath = /^\/users\/(\d+)$/.exec(path);
     if (userPath) {
       const id = Number(userPath[1]);
-      if (!(await one(db, "SELECT id FROM users WHERE id=?", id)))
+      if (
+        !(await one(db, "SELECT id FROM users WHERE id=?", id)) ||
+        !canSeeUser(account, id)
+      )
         return new Response("Not Found", { status: 404 });
+      // The account page edits the profile only, also for administrators:
+      // its form has no scale or screen fields, so they must stay untouched.
+      if (account.role !== "admin" || formText(form, "purpose") === "profile") {
+        const profile = parsedUser(form);
+        await assertChangedShortNameFree(db, id, profile.short);
+        await run(
+          db,
+          "UPDATE users SET name=?,short_name=?,height_cm=?,age_years=?,birth_date=?,sex=?,reference_weight_kg=? WHERE id=?",
+          profile.name,
+          profile.short,
+          profile.height,
+          profile.age,
+          profile.dob,
+          profile.sex,
+          profile.weight,
+          id,
+        );
+        await queueRosterEdits(db);
+        return go(
+          "/account",
+          "User updated; roster edits will be sent to supported scales on their next connection",
+        );
+      }
       if (formText(form, "purpose") === "retire") {
         await db.batch([
           db.prepare("UPDATE users SET active=0 WHERE id=?").bind(id),
@@ -2858,15 +3784,7 @@ async function browserPost(
         return go("/users", "User retired; historical readings remain");
       }
       const user = parsedUser(form);
-      // Only an active person's changed short name is checked, so people who
-      // already share one (from an import) can still be edited.
-      const current = await one<{ short_name: string; active: number }>(
-        db,
-        "SELECT short_name,active FROM users WHERE id=?",
-        id,
-      );
-      if (current?.active && current.short_name.toUpperCase() !== user.short)
-        await assertShortNameFree(db, user.short, id);
+      await assertChangedShortNameFree(db, id, user.short);
       const memberships = await updateMemberships(db, id, user.scales);
       const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
@@ -2897,7 +3815,10 @@ async function browserPost(
     if (readingAssign) {
       const id = Number(readingAssign[1]),
         userId = formInteger(form, "user_id");
-      if (!(await one(db, "SELECT id FROM users WHERE id=?", userId)))
+      if (
+        !(await one(db, "SELECT id FROM users WHERE id=?", userId)) ||
+        !canSeeUser(account, userId)
+      )
         throw new Error("Unknown user");
       const [result] = await db.batch([
         db
@@ -3032,10 +3953,14 @@ async function browserPost(
     }
     return new Response("Not Found", { status: 404 });
   } catch (error) {
-    const destination = path.startsWith("/scales")
+    const destination = path.startsWith("/accounts") || path === "/oidc"
+      ? "/admin"
+      : path.startsWith("/scales")
       ? "/scales"
       : path.startsWith("/users")
-        ? "/users"
+        ? account.role === "admin"
+          ? "/users"
+          : "/account"
         : path.startsWith("/readings")
           ? "/readings"
           : path;

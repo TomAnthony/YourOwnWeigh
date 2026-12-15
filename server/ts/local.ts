@@ -170,7 +170,13 @@ export function localListener(
       const responseHeaders = new Headers(response.headers);
       if (secure)
         responseHeaders.set("Strict-Transport-Security", "max-age=31536000");
-      outgoing.writeHead(response.status, Object.fromEntries(responseHeaders));
+      // Several Set-Cookie headers must stay separate; a plain object keeps one.
+      const out: Record<string, string | string[]> = Object.fromEntries(
+        [...responseHeaders].filter(([name]) => name !== "set-cookie"),
+      );
+      const cookies = response.headers.getSetCookie();
+      if (cookies.length) out["set-cookie"] = cookies;
+      outgoing.writeHead(response.status, out);
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     } catch (error) {
       console.error(
@@ -192,9 +198,13 @@ export async function startLocal() {
   const store = new LocalSqlite(dbPath);
   const tokenPath = join(dirname(dbPath), "bootstrap-token.txt");
   let bootstrap = config.YOW_BOOTSTRAP_TOKEN;
-  const initialized = await store
-    .prepare("SELECT value FROM settings WHERE key='admin_password'")
-    .first();
+  const initialized =
+    (await store
+      .prepare("SELECT 1 AS found FROM accounts WHERE role='admin' LIMIT 1")
+      .first()) ||
+    (await store
+      .prepare("SELECT value FROM settings WHERE key='admin_password'")
+      .first());
   if (!bootstrap && !initialized) {
     if (existsSync(tokenPath))
       bootstrap = readFileSync(tokenPath, "utf8").trim();
