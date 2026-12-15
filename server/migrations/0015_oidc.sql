@@ -1,6 +1,7 @@
--- OpenID Connect login. oidc_username is the name an administrator expects the
--- identity provider to report for this account (pre-provisioning); the first
--- login with that name binds the account to the provider's stable subject.
+-- OpenID Connect login. oidc_username is the verified e-mail address an
+-- administrator expects the identity provider to report for this account
+-- (pre-provisioning); the first login with it binds the account to the
+-- provider's stable subject.
 -- sync_token_hash lets accounts without a password use the Sync API.
 ALTER TABLE accounts ADD COLUMN oidc_username TEXT;
 ALTER TABLE accounts ADD COLUMN sync_token_hash TEXT;

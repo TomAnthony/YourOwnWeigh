@@ -155,7 +155,7 @@ function validAccounts(value: string): void {
       !["admin", "user"].includes(a.role) ||
       ![0, 1].includes(a.disabled) ||
       !(a.see_all === undefined || [0, 1].includes(a.see_all)) ||
-      !(a.oidc_username == null || (typeof a.oidc_username === "string" && a.oidc_username.length <= 64)) ||
+      !(a.oidc_username == null || (typeof a.oidc_username === "string" && a.oidc_username.length <= 254)) ||
       !(a.sync_token_hash == null || /^[a-f0-9]{64}$/.test(a.sync_token_hash)) ||
       !(a.password_hash === null || PASSWORD_HASH.test(a.password_hash)) ||
       !["string", "object"].includes(typeof a.oidc_issuer) ||

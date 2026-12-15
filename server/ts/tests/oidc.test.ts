@@ -90,6 +90,8 @@ function provider() {
             iat: now,
             nonce: pending.nonce,
             preferred_username: "jane",
+            email: "jane@example.org",
+            email_verified: true,
             ...idp.claims,
           }),
         });
@@ -174,7 +176,7 @@ test("a pre-provisioned account without password signs in and is bound to the pr
   try {
     const created = await admin.post(
       "/accounts",
-      { username: "jane", password: "", role: "user", oidc_username: "JANE" },
+      { username: "jane", password: "", role: "user", oidc_username: "JANE@Example.org" },
       "/admin",
     );
     assert.match(location(created), /Account\+created/);
@@ -227,7 +229,7 @@ test("unknown identities are rejected, or get an account when auto-create is on"
 test("a login is refused when the token, the state or the browser does not match", async () => {
   const { h, idp, admin } = await setup();
   try {
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const now = Math.floor(Date.now() / 1000);
     const cases: Array<[string, () => Promise<{ session?: string; callback: Response }>]> = [
       ["wrong nonce", async () => { idp.claims = { nonce: "other" }; return oidcLogin(h.env, idp); }],
@@ -265,7 +267,7 @@ test("a login is refused when the token, the state or the browser does not match
 test("the common ID token signature algorithms are accepted", async () => {
   const { h, idp, admin } = await setup();
   try {
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const variants: Array<[string, typeof idp.signWith]> = [
       ["RS256", "rsa"], ["RS384", "rsa"], ["RS512", "rsa"],
       ["ES256", "ec"], ["ES384", "ec384"], ["EdDSA", "ed"],
@@ -309,7 +311,7 @@ test("OIDC is off until configured and the settings are validated against the pr
 test("password sign-in can be switched off for users while administrators keep it", async () => {
   const { h, admin, configure } = await setup();
   try {
-    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user", oidc_username: "jane@example.org" }, "/admin");
     assert.equal(location(await browser(h.env).login("jane", "jane-password-1")).startsWith("/?"), true);
     await configure({ password_users: "" });
     assert.match(location(await browser(h.env).login("jane", "jane-password-1")), /Invalid\+username/);
@@ -329,28 +331,28 @@ test("at least one administrator keeps a password; users can drop theirs once OI
   try {
     // An administrator without a password is fine while another one has a password.
     assert.match(
-      location(await admin.post("/accounts", { username: "boss", password: "", role: "admin", oidc_username: "boss" }, "/admin")),
+      location(await admin.post("/accounts", { username: "boss", password: "", role: "admin", oidc_username: "boss@example.org" }, "/admin")),
       /Account\+created/,
     );
     assert.match(
       location(await admin.post("/accounts", { username: "nobody", password: "", role: "user" }, "/admin")),
-      /OIDC\+username/,
+      /OIDC\+e-mail/,
     );
     const own = (await h.db.prepare("SELECT id FROM accounts WHERE username='owner'").first<{ id: number }>())!.id;
     // The only administrator with a password cannot drop it, be demoted or deleted.
     assert.match(
-      location(await admin.post(`/accounts/${own}`, { remove_password: "1", oidc_username: "owner" }, "/admin")),
+      location(await admin.post(`/accounts/${own}`, { remove_password: "1", oidc_username: "owner@example.org" }, "/admin")),
       /At\+least\+one\+administrator\+must\+have\+a\+password|can\+only\+be\+removed/,
     );
     const boss = (await h.db.prepare("SELECT id FROM accounts WHERE username='boss'").first<{ id: number }>())!.id;
     assert.match(
-      location(await admin.post(`/accounts/${boss}`, { role: "user", oidc_username: "boss" }, "/admin")),
+      location(await admin.post(`/accounts/${boss}`, { role: "user", oidc_username: "boss@example.org" }, "/admin")),
       /Account\+saved/,
     );
-    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const jane = (await h.db.prepare("SELECT id FROM accounts WHERE username='jane'").first<{ id: number }>())!.id;
     assert.match(
-      location(await admin.post(`/accounts/${jane}`, { role: "user", oidc_username: "jane", remove_password: "1" }, "/admin")),
+      location(await admin.post(`/accounts/${jane}`, { role: "user", oidc_username: "jane@example.org", remove_password: "1" }, "/admin")),
       /Account\+saved/,
     );
     assert.equal(
@@ -359,7 +361,7 @@ test("at least one administrator keeps a password; users can drop theirs once OI
     );
     // The password-less user may become an administrator while owner keeps a password.
     assert.match(
-      location(await admin.post(`/accounts/${jane}`, { role: "admin", oidc_username: "jane" }, "/admin")),
+      location(await admin.post(`/accounts/${jane}`, { role: "admin", oidc_username: "jane@example.org" }, "/admin")),
       /Account\+saved/,
     );
   } finally {
@@ -370,13 +372,13 @@ test("at least one administrator keeps a password; users can drop theirs once OI
 test("a disabled account cannot sign in through OIDC, and unlinking allows a new binding", async () => {
   const { h, idp, admin } = await setup();
   try {
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const id = (await h.db.prepare("SELECT id FROM accounts WHERE username='jane'").first<{ id: number }>())!.id;
     assert.equal(await signedIn(h.env, (await oidcLogin(h.env, idp)).session), true);
-    await admin.post(`/accounts/${id}`, { role: "user", oidc_username: "jane", disabled: "1" }, "/admin");
+    await admin.post(`/accounts/${id}`, { role: "user", oidc_username: "jane@example.org", disabled: "1" }, "/admin");
     const refused = await oidcLogin(h.env, idp);
     assert.equal(refused.session, undefined);
-    await admin.post(`/accounts/${id}`, { role: "user", oidc_username: "jane", unlink_oidc: "1" }, "/admin");
+    await admin.post(`/accounts/${id}`, { role: "user", oidc_username: "jane@example.org", unlink_oidc: "1" }, "/admin");
     idp.claims = { sub: "sub-9" };
     assert.equal(await signedIn(h.env, (await oidcLogin(h.env, idp)).session), true);
     assert.equal(
@@ -391,7 +393,7 @@ test("a disabled account cannot sign in through OIDC, and unlinking allows a new
 test("accounts without a password use a Sync token that is shown once and can be revoked", async () => {
   const { h, idp, admin } = await setup();
   try {
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const login = await oidcLogin(h.env, idp);
     const session = login.session!;
     const csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(
@@ -427,7 +429,7 @@ test("a backup keeps the OIDC settings, the account bindings and the see-all cho
   const { h, admin } = await setup();
   const target = await household();
   try {
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const { exportBackup, stageBackup, commitBackup } = await import("../backup.ts");
     const backup = await exportBackup(h.db);
     assert.ok(backup.accessSettings.some((r) => r.key === "oidc_client_secret"));
@@ -435,7 +437,7 @@ test("a backup keeps the OIDC settings, the account bindings and the see-all cho
     const preview = await stageBackup(target.db, JSON.stringify(backup), "admin");
     await commitBackup(target.db, preview.id, preview.digest, "admin", "replace", true);
     const jane = await target.db.prepare("SELECT password_hash,oidc_username,see_all FROM accounts WHERE username='jane'").first<{ password_hash: string | null; oidc_username: string; see_all: number }>();
-    assert.deepEqual({ ...jane }, { password_hash: null, oidc_username: "jane", see_all: 0 });
+    assert.deepEqual({ ...jane }, { password_hash: null, oidc_username: "jane@example.org", see_all: 0 });
     const owner = await target.db.prepare("SELECT see_all FROM accounts WHERE username='owner'").first<{ see_all: number }>();
     assert.equal(owner?.see_all, 1);
     assert.equal(
@@ -454,7 +456,7 @@ test("through the real HTTP server both cookies of the callback arrive and the s
   const server = createServer(localListener(h.env, false, hosts));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     hosts.add(base.slice("http://".length));
     const start = await fetch(`${base}/login/oidc`, { redirect: "manual" });
@@ -489,7 +491,7 @@ test("an e-mail address only pre-provisions an account when the provider verifie
     await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     idp.claims = { preferred_username: "somebody", email: "jane@example.org", email_verified: false };
     assert.equal((await oidcLogin(h.env, idp)).session, undefined);
-    idp.claims = { preferred_username: "somebody", email: "jane@example.org" };
+    idp.claims = { preferred_username: "somebody", email: "jane@example.org", email_verified: undefined };
     assert.equal((await oidcLogin(h.env, idp)).session, undefined);
     idp.claims = { preferred_username: "somebody", email: "jane@example.org", email_verified: true };
     assert.equal(await signedIn(h.env, (await oidcLogin(h.env, idp, { iss: `${ISSUER}/` })).session), true);
@@ -506,7 +508,7 @@ test("the admin group decides the role at every login, from the ID token or User
   try {
     await configure({ admin_group: "yow-admins", auto_create: "1" });
     // The groups scope is requested on top of the configured scopes.
-    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin");
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
     await oidcLogin(h.env, idp);
     assert.match(idp.lastScope, /openid profile email groups/);
     assert.equal(await roleOf(h, "jane"), "user");
@@ -568,10 +570,68 @@ test("the last administrator with a password is never demoted by the group", asy
   try {
     await configure({ admin_group: "yow-admins" });
     const own = (await h.db.prepare("SELECT id FROM accounts WHERE username='owner'").first<{ id: number }>())!.id;
-    await admin.post(`/accounts/${own}`, { oidc_username: "jane", see_all: "1" }, "/admin");
+    await admin.post(`/accounts/${own}`, { oidc_username: "jane@example.org", see_all: "1" }, "/admin");
     idp.claims = { groups: [] };
     assert.equal(await signedIn(h.env, (await oidcLogin(h.env, idp)).session), true);
     assert.equal(await roleOf(h, "owner"), "admin");
+  } finally {
+    h.close();
+  }
+});
+
+test("only a verified e-mail claims a prepared account, and auto-created accounts start without people", async () => {
+  const { h, idp, admin, configure } = await setup();
+  try {
+    assert.match(
+      location(await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane" }, "/admin")),
+      /Enter\+the\+e-mail/,
+    );
+    await admin.post("/accounts", { username: "jane", password: "", role: "user", oidc_username: "jane@example.org" }, "/admin");
+    // The same name with another e-mail does not get Jane's account.
+    idp.claims = { sub: "sub-x", preferred_username: "jane@example.org", email: "x@example.org" };
+    const refused = await oidcLogin(h.env, idp);
+    assert.equal(refused.session, undefined);
+    assert.match(location(refused.callback), /No\+account\+is\+linked/);
+    // With auto-create, a name that matches a person links nobody.
+    await configure({ auto_create: "1" });
+    idp.claims = { sub: "sub-bob", preferred_username: "bob", email: "bob@example.org" };
+    assert.equal(await signedIn(h.env, (await oidcLogin(h.env, idp)).session), true);
+    const links = await h.db
+      .prepare("SELECT COUNT(*) AS n FROM account_users au JOIN accounts a ON a.id=au.account_id WHERE a.oidc_subject='sub-bob'")
+      .first<{ n: number }>();
+    assert.equal(links?.n, 0);
+  } finally {
+    h.close();
+  }
+});
+
+test("removing the password while unlinking the only OIDC login is refused", async () => {
+  const { h, admin } = await setup();
+  try {
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user" }, "/admin");
+    const jane = (await h.db.prepare("SELECT id FROM accounts WHERE username='jane'").first<{ id: number }>())!.id;
+    await h.db.prepare("UPDATE accounts SET oidc_issuer=?,oidc_subject='sub-j' WHERE id=?").bind(ISSUER, jane).run();
+    assert.match(
+      location(await admin.post(`/accounts/${jane}`, { role: "user", unlink_oidc: "1", remove_password: "1" }, "/admin")),
+      /can\+only\+be\+removed/,
+    );
+    assert.notEqual(
+      (await h.db.prepare("SELECT password_hash FROM accounts WHERE id=?").bind(jane).first<{ password_hash: string | null }>())?.password_hash,
+      null,
+    );
+  } finally {
+    h.close();
+  }
+});
+
+test("cancelling at the provider does not count as a failed sign-in", async () => {
+  const { h } = await setup();
+  try {
+    for (let i = 0; i < 12; i++) {
+      const response = await handleApp(new Request(`${ORIGIN}/login/oidc/callback?error=access_denied&state=x`), h.env);
+      assert.match(location(response), /OIDC\+sign-in\+failed/);
+    }
+    assert.match(location(await browser(h.env).login("owner", PASSWORD)), /^\/(\?|$)/);
   } finally {
     h.close();
   }

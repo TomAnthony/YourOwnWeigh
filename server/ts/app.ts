@@ -383,9 +383,10 @@ async function currentAccount(
     userIds: people.map((row) => row.user_id),
   };
 }
-/** Views show every person only to administrators who did not narrow them. */
+/** Person pages: administrators open every person, other accounts their own.
+ * An administrator's narrowed view only affects the overviews (`userScope`). */
 const canSeeUser = (account: Account, userId: number): boolean =>
-  account.all || account.userIds.includes(userId);
+  account.role === "admin" || account.userIds.includes(userId);
 /** SQL fragment limiting `column` to the people an account may see. */
 const userScope = (account: Account, column: string): string =>
   account.all
@@ -464,18 +465,18 @@ async function oidcAccount(
     if (known.disabled) throw new Error("This account is disabled");
     return known.id;
   }
-  // An e-mail address only counts when the provider vouches for it.
-  const names = [
-    claims.preferred_username,
-    claims.email_verified === true ? claims.email : undefined,
-  ]
-    .filter((value): value is string => typeof value === "string" && !!value)
-    .map((value) => value.toLowerCase());
-  for (const name of names) {
+  // A prepared account is claimed only by the e-mail address the provider
+  // vouches for: users can often rename themselves, so preferred_username
+  // must not decide who gets an account.
+  const email =
+    claims.email_verified === true && typeof claims.email === "string"
+      ? claims.email.toLowerCase()
+      : "";
+  if (email) {
     const expected = await one<{ id: number }>(
       db,
       "SELECT id FROM accounts WHERE oidc_subject IS NULL AND disabled=0 AND LOWER(oidc_username)=?",
-      name,
+      email,
     );
     if (expected) {
       await run(
@@ -505,17 +506,15 @@ async function oidcAccount(
     username,
     issuer,
     claims.sub,
-    claims.preferred_username ?? null,
+    email || null,
     now(),
   );
-  const created = (await one<{ id: number }>(
+  // New accounts start without people: an administrator links them.
+  return (await one<{ id: number }>(
     db,
     "SELECT id FROM accounts WHERE username=?",
     username,
-  ))!;
-  const people = await peopleByName(db, username);
-  if (people.length) await db.batch(linkPeople(db, created.id, people));
-  return created.id;
+  ))!.id;
 }
 /** Another active administrator with a password remains besides `accountId`. */
 async function otherPasswordAdminExists(
@@ -621,12 +620,14 @@ async function oidcRoute(
         "DELETE FROM oidc_logins WHERE state_hash=?",
         await digest(state),
       );
+    // Cancelled or refused at the provider: not a failed attempt here.
+    if (url.searchParams.has("error"))
+      return fail("OIDC sign-in failed; start again");
     // RFC 9207: a response that names another issuer is not for this login.
     const responseIssuer = url.searchParams.get("iss");
     if (
       !login ||
       !code ||
-      url.searchParams.has("error") ||
       !equal(cookie, state) ||
       (responseIssuer !== null &&
         responseIssuer.replace(/\/+$/, "") !== settings.config.issuer)
@@ -2345,22 +2346,20 @@ export async function handleApp(
     );
   }
   if (path === "/setup") return go("/login");
-  if (path === "/login")
-    return loggedIn
-      ? go("/")
-      : page(
-          t("auth.signIn"),
-          loginPage(
-            csrf,
-            t,
-            (await oidcSettings(db)).enabled
-              ? {
-                  name: (await oidcSettings(db)).name,
-                  passwordUsers: (await oidcSettings(db)).passwordUsers,
-                }
-              : undefined,
-          ),
-        );
+  if (path === "/login") {
+    if (loggedIn) return go("/");
+    const oidc = await oidcSettings(db);
+    return page(
+      t("auth.signIn"),
+      loginPage(
+        csrf,
+        t,
+        oidc.enabled
+          ? { name: oidc.name, passwordUsers: oidc.passwordUsers }
+          : undefined,
+      ),
+    );
+  }
   if (!account) return go("/login");
   if (
     !isAdmin &&
@@ -2368,7 +2367,8 @@ export async function handleApp(
     !/^\/users\/\d+\/readings$/.test(path)
   )
     return go("/", "Administrator access required");
-  if (path === "/admin")
+  if (path === "/admin") {
+    const oidc = await oidcSettings(db);
     return page(
       t("nav.admin"),
       `<section class="page-heading"><h1>${escapeHtml(t("nav.admin"))}</h1></section>` +
@@ -2391,16 +2391,18 @@ export async function handleApp(
           await rows(db, "SELECT id,name FROM users ORDER BY name,id"),
           account.id,
           language,
-          (await oidcSettings(db)).enabled,
+          oidc.enabled,
         ) +
         oidcSection(
           csrf,
-          { ...(await oidcSettings(db)), enabled: (await setting(db, "oidc_enabled")) === "1" },
+          // The card shows the switch as saved, also while settings are missing.
+          { ...oidc, enabled: (await setting(db, "oidc_enabled")) === "1" },
           `${url.origin}/login/oidc/callback`,
           language,
         ),
       "/admin",
     );
+  }
   if (path === "/account")
     return page(
       t("nav.account"),
@@ -2766,6 +2768,13 @@ const linkPeople = (db: D1Database, accountId: number, ids: number[]) =>
       .prepare("INSERT OR IGNORE INTO account_users(account_id,user_id) VALUES(?,?)")
       .bind(accountId, id),
   );
+/** The verified e-mail an OIDC login must report to claim a prepared account. */
+function oidcEmail(form: FormData): string {
+  const email = formText(form, "oidc_username").trim().toLowerCase();
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)))
+    throw new Error("Enter the e-mail address the OIDC provider reports");
+  return email;
+}
 /** Admin-only account management: create, edit and delete. */
 async function accountsPost(
   db: D1Database,
@@ -2777,7 +2786,7 @@ async function accountsPost(
   if (path === "/accounts") {
     const username = validUsername(formText(form, "username"));
     const role = formText(form, "role") === "admin" ? "admin" : "user";
-    const oidcName = formText(form, "oidc_username").trim().slice(0, 64);
+    const oidcName = oidcEmail(form);
     const password = formText(form, "password");
     // Without a password the account signs in through OIDC only.
     if (!password) {
@@ -2785,7 +2794,7 @@ async function accountsPost(
         throw new Error("At least one administrator must have a password");
       if (!oidcName || !(await oidcSettings(db)).enabled)
         throw new Error(
-          "A password, or an OIDC username with OIDC enabled, is required",
+          "A password, or an OIDC e-mail with OIDC enabled, is required",
         );
     }
     const encoded = password ? await passwordHash(password) : null;
@@ -2858,13 +2867,15 @@ async function accountsPost(
   // Your own password changes on the account page, which keeps this session.
   const password = own ? "" : formText(form, "password");
   const encoded = password ? await passwordHash(password) : null;
-  const oidcName = formText(form, "oidc_username").trim().slice(0, 64);
+  const oidcName = oidcEmail(form);
   const removePassword = formText(form, "remove_password") === "1";
   if (removePassword && password)
     throw new Error("Choose either a new password or removing the password");
+  const unlink = formText(form, "unlink_oidc") === "1";
   if (
     removePassword &&
-    (!(oidcName || target.oidc_subject) || !(await oidcSettings(db)).enabled)
+    (!(oidcName || (target.oidc_subject && !unlink)) ||
+      !(await oidcSettings(db)).enabled)
   )
     throw new Error(
       "A password can only be removed when OIDC is enabled and the account has an OIDC login",
@@ -2887,7 +2898,7 @@ async function accountsPost(
         oidcName || null,
         id,
       ),
-    ...(formText(form, "unlink_oidc") === "1"
+    ...(unlink
       ? [
           db
             .prepare(
@@ -3738,7 +3749,7 @@ async function browserPost(
       const id = Number(userPath[1]);
       if (
         !(await one(db, "SELECT id FROM users WHERE id=?", id)) ||
-        (account.role !== "admin" && !canSeeUser(account, id))
+        !canSeeUser(account, id)
       )
         return new Response("Not Found", { status: 404 });
       // The account page edits the profile only, also for administrators:
@@ -3806,7 +3817,7 @@ async function browserPost(
         userId = formInteger(form, "user_id");
       if (
         !(await one(db, "SELECT id FROM users WHERE id=?", userId)) ||
-        (account.role !== "admin" && !canSeeUser(account, userId))
+        !canSeeUser(account, userId)
       )
         throw new Error("Unknown user");
       const [result] = await db.batch([

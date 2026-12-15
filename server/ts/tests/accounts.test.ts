@@ -375,7 +375,8 @@ test("an administrator who narrows their own view only sees the chosen people, y
     assert.match(dashboard, /Jane/);
     assert.doesNotMatch(dashboard, /Bob/);
     assert.equal((await admin.call("/users/1/readings")).status, 200);
-    assert.equal((await admin.call("/users/2/readings")).status, 404);
+    // A person's own page stays open to administrators.
+    assert.equal((await admin.call("/users/2/readings")).status, 200);
     const readings = await (await admin.call("/readings")).text();
     assert.doesNotMatch(readings, /82\.0/);
     // Management pages still list everyone, and admin actions are not narrowed.

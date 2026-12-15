@@ -223,7 +223,7 @@ export function accountsSection(
   const T = (key: MessageKey) => e(t(key));
   const oidcName = (value: unknown) =>
     oidcEnabled
-      ? `<label>${T("accounts.oidcUsername")}<input name="oidc_username" value="${e(value ?? "")}" maxlength="64" autocomplete="off"></label>`
+      ? `<label>${T("accounts.oidcUsername")}<input name="oidc_username" type="email" value="${e(value ?? "")}" maxlength="254" autocomplete="off"></label>`
       : "";
   const checkboxes = (selected: Set<number>) =>
     people.length
