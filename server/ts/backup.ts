@@ -54,6 +54,7 @@ const access = new Set([
 ]);
 const preferences = new Set([
   "display_weight_unit",
+  "display_measurement_unit",
   "display_language",
   "next_local_user_id",
 ]);
@@ -481,7 +482,7 @@ export async function commitBackup(
       statements.push(db.prepare(`DELETE FROM ${table}`));
     statements.push(
       db.prepare(
-        "DELETE FROM settings WHERE key IN ('display_weight_unit','display_language')",
+        "DELETE FROM settings WHERE key IN ('display_weight_unit','display_measurement_unit','display_language')",
       ),
     );
   }

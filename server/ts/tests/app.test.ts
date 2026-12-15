@@ -1089,3 +1089,125 @@ test("a WBS06 user limit counts seed people that were not imported", async () =>
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("measurement unit shows and accepts heights in feet and inches", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "yow-measure-test-"));
+  const store = new LocalSqlite(join(directory, "test.sqlite3"));
+  const env: AppEnv = {
+    DB: store.asD1(),
+    ALLOW_HTTP_SCALE: true,
+    YOW_BOOTSTRAP_TOKEN: "dummy-test-bootstrap-token",
+  };
+  let cookie = "";
+  let csrf = "";
+  const request = async (
+    path: string,
+    method = "GET",
+    fields?: URLSearchParams,
+  ): Promise<Response> => {
+    const headers: Record<string, string> = {};
+    if (cookie) headers.Cookie = cookie;
+    if (fields) headers["Content-Type"] = "application/x-www-form-urlencoded";
+    return handleApp(
+      new Request(`https://local.test${path}`, {
+        method,
+        headers,
+        body: fields?.toString(),
+      }),
+      env,
+    );
+  };
+  const post = (path: string, fields: Record<string, string>) =>
+    request(path, "POST", new URLSearchParams({ _csrf: csrf, ...fields }));
+  try {
+    const first = await request("/setup");
+    cookie = first.headers.get("set-cookie")!.split(";")[0];
+    csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(await first.text())![1];
+    const setup = await post("/setup", {
+      bootstrap_token: "dummy-test-bootstrap-token",
+      password: "password-123",
+      confirm: "password-123",
+    });
+    cookie = setup.headers.get("set-cookie")!.split(";")[0];
+    csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(
+      await (await request("/")).text(),
+    )![1];
+
+    // Create a user while the default unit is centimetres.
+    assert.equal(
+      (
+        await post("/users", {
+          name: "Sam",
+          short_name: "SAM",
+          height_cm: "181",
+          age_years: "40",
+          sex: "0",
+          reference_weight_kg: "73",
+        })
+      ).status,
+      303,
+    );
+    const cmView = await (await request("/users")).text();
+    assert.match(cmView, /181 cm/);
+    // The edit form offers a single centimetres input by default.
+    assert.match(cmView, /name="height_cm"/);
+    assert.doesNotMatch(cmView, /name="height_ft"/);
+
+    // Switch the household to feet and inches.
+    assert.equal(
+      (
+        await post("/preferences", {
+          weight_unit: "kg",
+          measurement_unit: "ftin",
+        })
+      ).status,
+      303,
+    );
+    const ftView = await (await request("/users")).text();
+    assert.doesNotMatch(ftView, /181 cm/);
+    assert.match(ftView, /5′11″/); // round(181 / 2.54) = 71 in = 5 ft 11 in
+    // The edit form now offers feet and inches inputs instead of centimetres.
+    assert.match(ftView, /name="height_ft"/);
+    assert.match(ftView, /name="height_in"/);
+    assert.doesNotMatch(ftView, /name="height_cm"/);
+    // The existing height round-trips back into the inputs.
+    assert.match(ftView, /name="height_ft" type="number"[^>]*value="5"/);
+    assert.match(ftView, /name="height_in" type="number"[^>]*value="11"/);
+
+    // A new user entered in feet and inches is stored in centimetres.
+    assert.equal(
+      (
+        await post("/users", {
+          name: "Pat",
+          short_name: "PAT",
+          height_ft: "6",
+          height_in: "0",
+          age_years: "35",
+          sex: "1",
+          reference_weight_kg: "80",
+        })
+      ).status,
+      303,
+    );
+    const pat = await env.DB.prepare(
+      "SELECT height_cm FROM users WHERE short_name='PAT'",
+    ).first<{ height_cm: number }>();
+    assert.equal(pat?.height_cm, 183); // round((6*12 + 0) * 2.54) = 183
+
+    // An unknown measurement unit is rejected.
+    const invalid = await post("/preferences", {
+      weight_unit: "kg",
+      measurement_unit: "furlong",
+    });
+    assert.equal(
+      new URL(
+        invalid.headers.get("location")!,
+        "https://local.test",
+      ).searchParams.get("notice"),
+      "Invalid measurement unit",
+    );
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
