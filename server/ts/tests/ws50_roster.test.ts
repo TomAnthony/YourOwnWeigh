@@ -23,7 +23,8 @@ async function harness(model: string) {
     YOW_BOOTSTRAP_TOKEN: "dummy-test-bootstrap-token",
   };
   let cookie = "", csrf = "";
-  const admin = (path: string, fields?: Record<string, string>) =>
+  // Entry pairs allow repeated fields, such as the checked screens.
+  const admin = (path: string, fields?: Record<string, string> | [string, string][]) =>
     handleApp(
       new Request(`https://local.test${path}`, {
         method: fields ? "POST" : "GET",
@@ -31,7 +32,9 @@ async function harness(model: string) {
           ...(cookie ? { Cookie: cookie } : {}),
           ...(fields ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
         },
-        body: fields ? new URLSearchParams({ _csrf: csrf, ...fields }).toString() : undefined,
+        body: fields
+          ? new URLSearchParams([["_csrf", csrf], ...(Array.isArray(fields) ? fields : Object.entries(fields))]).toString()
+          : undefined,
       }),
       env,
     );
@@ -46,10 +49,11 @@ async function harness(model: string) {
   assert.equal(setup.status, 303, setup.headers.get("location") ?? await setup.text());
   cookie = setup.headers.get("set-cookie")!.split(";")[0];
   csrf = await token(await admin("/"));
-  // The imported roster carries the scale's own entry for person 17.
+  // The imported roster carries the scale's own entry for person 17, with a
+  // short screen list like one a WS-50 owner received from Withings.
   await db
     .prepare("INSERT INTO scales(id,label,model,mac,secret,roster_snapshot) VALUES(1,'Test',?,'001122334455',?,?)")
-    .bind(model, SECRET, JSON.stringify([{ id: 17, sn: "TST", ht: 1.8, fm: 3, cs: "2,1,3" }]))
+    .bind(model, SECRET, JSON.stringify([{ id: 17, sn: "TST", ht: 1.8, fm: 3, cs: "11,1,6" }]))
     .run();
   await db
     .prepare("INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(17,'Test Person','TST',180,35.2,0,78,1)")
@@ -71,11 +75,14 @@ async function harness(model: string) {
     assert.equal(response.status, 200, await response.clone().text());
     return ((await response.json()) as { body: Record<string, any> }).body;
   };
-  const editUser = (fields: Record<string, string> = {}) =>
-    admin("/users/17", {
-      name: "Test Person", short_name: "TST", height_cm: "180", age_years: "35.2",
-      sex: "0", reference_weight_kg: "78", scales: "1", ...fields,
-    });
+  const editUser = (fields: Record<string, string> = {}, extra: [string, string][] = []) =>
+    admin("/users/17", [
+      ...Object.entries({
+        name: "Test Person", short_name: "TST", height_cm: "180", age_years: "35.2",
+        sex: "0", reference_weight_kg: "78", scales: "1", ...fields,
+      }),
+      ...extra,
+    ]);
   const cleanup = () => {
     store.close();
     rmSync(directory, { recursive: true, force: true });
@@ -122,4 +129,27 @@ test("WS-50 scale settings form queues a roster, which the other classic model r
     const scale = await ws30.db.prepare("SELECT label,roster_enabled FROM scales WHERE id=1").first<any>();
     assert.deepEqual({ ...scale }, { label: "Test", roster_enabled: 0 });
   } finally { ws30.cleanup(); }
+});
+
+test("WS-50 people can turn on screens their Withings import left out, and the scale receives them", async () => {
+  const h = await harness("WBS02");
+  try {
+    const offered = async () =>
+      [...(await (await h.admin("/users")).text()).matchAll(/name="screens_1" value="(\d+)"( checked)?/g)]
+        .map((m) => [Number(m[1]), Boolean(m[2])]);
+    // Weight stays first; the import showed fat and the trend graph.
+    assert.deepEqual(await offered(), [
+      [1, true], [6, true], [10, false], [3, false], [4, false], [5, false], [8, false],
+    ]);
+    const saved = await h.editUser({}, [
+      ["screens_scale", "1"],
+      ...["6", "1", "3", "4", "10"].map((id): [string, string] => ["screens_1", id]),
+    ]);
+    assert.equal(saved.status, 303, saved.headers.get("location") ?? "");
+    assert.equal((await h.db.prepare("SELECT roster_enabled FROM scales WHERE id=1").first<any>()).roster_enabled, 1);
+    assert.equal((await h.open()).sp.users[0].cs, "11,6,1,3,4,10");
+    assert.deepEqual(await offered(), [
+      [6, true], [1, true], [3, true], [4, true], [10, true], [5, false], [8, false],
+    ]);
+  } finally { h.cleanup(); }
 });

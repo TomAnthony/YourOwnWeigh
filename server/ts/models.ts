@@ -184,7 +184,9 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     localRoster: false,
     classicRoster: true,
     rechargeable: false,
-    screens: null,
+    // The screens Withings sends a WS-50 in its roster: weight trend, fat,
+    // weather, heart rate, CO2, umbrella, steps.
+    screens: [6, 1, 10, 3, 4, 5, 8],
   },
 };
 
