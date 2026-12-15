@@ -40,8 +40,9 @@ build instead, uncomment `build:` in the compose and start with
 `docker compose up -d --build`.
 
 Read the first-run bootstrap token with `docker logs yourownweigh`, open your
-dashboard URL and set an admin password. To migrate an instance, drop its DB in
-`data/yow.sqlite3` before the first start (and chown it to uid 1000).
+dashboard URL and create the first administrator (username and password). To
+migrate an instance, drop its DB in `data/yow.sqlite3` before the first start
+(and chown it to uid 1000).
 
 ## Reverse proxy
 

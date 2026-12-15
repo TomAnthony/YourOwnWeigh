@@ -10,7 +10,7 @@ npx wrangler login
 npm run setup:cloudflare -- --name YOUR-SHORT-WORKER-NAME --deploy
 ```
 
-The wrapper uses the pinned Wrangler in this repository. It finds or creates `<name>-data`, saves its ID, applies D1 migrations, packages the static signed Shortcut, and deploys with `YOW_BOOTSTRAP_TOKEN` supplied through Wrangler's `--secrets-file`. The secret never enters tracked configuration. Keep the printed token private. Open Wrangler's HTTPS URL, enter the token, and immediately set the admin password. Once initialized, the token cannot sign in.
+The wrapper uses the pinned Wrangler in this repository. It finds or creates `<name>-data`, saves its ID, applies D1 migrations, packages the static signed Shortcut, and deploys with `YOW_BOOTSTRAP_TOKEN` supplied through Wrangler's `--secrets-file`. The secret never enters tracked configuration. Keep the printed token private. Open Wrangler's HTTPS URL, enter the token, and immediately create the first administrator (username and password). Once initialized, the token cannot sign in.
 
 Deployment state is in ignored `local/deployment/<name>/`. Rerun the same command after interruptions or for updates. It reuses that D1 database and token; it does not delete or recreate data. Back up through Settings before updating an existing household. A differently named deployment is a separate installation. If login or deployment fails, resolve the Wrangler error and rerun; do not create a second database to work around it.
 
