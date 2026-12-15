@@ -906,6 +906,32 @@ function parsedUser(form: FormData): {
     throw new Error("Invalid profile fields");
   return { name, short, height, age, dob, sex, weight, scales };
 }
+/** Active people with this short name, at most two (enough to spot a clash). */
+function activeByShortName(
+  db: D1Database,
+  short: string,
+  exceptId = 0,
+): Promise<{ id: number; name: string }[]> {
+  return rows<{ id: number; name: string }>(
+    db,
+    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND id<>? ORDER BY id LIMIT 2",
+    short.toUpperCase(),
+    exceptId,
+  );
+}
+// The scale shows the short name to tell people apart, and the Readings API
+// accepts it as a user reference, so adding, editing or naming a person
+// refuses one another active person already has. Retired people keep theirs
+// without blocking it. Imports (Withings, backup) are not checked and may
+// still bring a duplicate; the Readings API answers that with 409.
+async function assertShortNameFree(
+  db: D1Database,
+  short: string,
+  exceptId = 0,
+): Promise<void> {
+  if ((await activeByShortName(db, short, exceptId)).length)
+    throw new Error(`Short name ${short} is already used by another person`);
+}
 
 // Failed attempts only: ordinary household polling never consumes this budget.
 async function authLimit(
@@ -1004,11 +1030,7 @@ async function resolveApiUser(
       )) ?? json({ error: "Unknown user" }, 404)
     );
   }
-  const matches = await rows<{ id: number; name: string }>(
-    db,
-    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 ORDER BY id LIMIT 2",
-    userRef.toUpperCase(),
-  );
+  const matches = await activeByShortName(db, userRef);
   if (matches.length > 1)
     return json(
       { error: "ambiguous short name; use the numeric user ID" },
@@ -2679,6 +2701,7 @@ async function browserPost(
 
     if (path === "/users") {
       const user = parsedUser(form);
+      await assertShortNameFree(db, user.short);
       const highest = await one<{ id: number }>(
         db,
         "SELECT COALESCE(MAX(id),0)+1 AS id FROM users",
@@ -2809,6 +2832,15 @@ async function browserPost(
         return go("/users", "User retired; historical readings remain");
       }
       const user = parsedUser(form);
+      // Only an active person's changed short name is checked, so people who
+      // already share one (from an import) can still be edited.
+      const current = await one<{ short_name: string; active: number }>(
+        db,
+        "SELECT short_name,active FROM users WHERE id=?",
+        id,
+      );
+      if (current?.active && current.short_name.toUpperCase() !== user.short)
+        await assertShortNameFree(db, user.short, id);
       const memberships = await updateMemberships(db, id, user.scales);
       const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
@@ -2879,6 +2911,7 @@ async function browserPost(
       if (existing && !existing.active)
         throw new Error("Choose a scale user from this reading");
       const user = existing ? null : parsedUser(form);
+      if (user) await assertShortNameFree(db, user.short);
       // Keep every existing membership; naming a scale user from a second
       // scale's backlog must not remove them from the first scale. Scales
       // whose stored roster lists a new person keep them too: roster() drops
