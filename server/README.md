@@ -1,6 +1,6 @@
 # Web App And Scale Server
 
-One TypeScript application runs on Node/SQLite or Cloudflare/D1. It serves Dashboard, Readings, Scales, Users, Sync and Settings; the device HTTP protocol; the generic readings API; and the bridge broker. Bluetooth and patching stay in Python.
+One TypeScript application runs on Node/SQLite or Cloudflare/D1. It serves Dashboard, Readings, Scales, Users, Sync, Account and Admin; the device HTTP protocol; the generic readings API; and the bridge broker. Bluetooth and patching stay in Python.
 
 ## Local Quick Start
 
@@ -99,7 +99,7 @@ history. Unknown raw types remain accessible through the API.
 
 ## Data And Backups
 
-Use Settings → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
+Use Admin → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
 
 Import uploads to bounded temporary staging (10 MiB / 25,000 rows), shows counts, then commits one SQLite transaction or D1 batch. Merge adds missing data, deduplicates readings and keeps existing user edits. Replace is explicit. Current passwords remain unless Restore Access Settings is selected; restoring them signs out sessions and revokes the bridge. Invalid rows or final-batch failures roll back. Staging expires after 15 minutes.
 
