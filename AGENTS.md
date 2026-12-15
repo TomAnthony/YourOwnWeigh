@@ -33,6 +33,10 @@ Reverse engineering produces hypotheses. Label them as such in code comments and
 
 New data or functions that external clients could use (Home Assistant, apps) go into the Readings API and `contracts/readings/v1/README.md` in the same PR, not in a client-specific path.
 
+## Docs come with the change
+
+A PR that changes setup, behaviour or what users see also updates the docs that describe it, in the same PR: `README.md`, the READMEs next to the code (`server/`, `docker/`, `connectors/`, `bridge/` …), `docs/` and `contracts/`. Search the repository for the old wording (page names, labels, setup steps) so no stale mention stays behind.
+
 ## Don't drop fields the scale expects
 
 Scales rebuild their state from what the server sends. A field YOW leaves out may end up as 0 on the scale rather than keeping its old value.
