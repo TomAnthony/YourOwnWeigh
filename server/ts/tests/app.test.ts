@@ -409,19 +409,11 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       ).status,
       200,
     );
-    assert.equal(
-      (
-        await post("/users", {
-          name: "Other Sam",
-          short_name: "SAM",
-          height_cm: "180",
-          age_years: "41",
-          sex: "0",
-          reference_weight_kg: "75",
-        })
-      ).status,
-      303,
-    );
+    // Imports can still bring a second active SAM, so the API keeps
+    // answering 409 for it.
+    await env.DB.prepare(
+      "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(9001,'Other Sam','SAM',180,41,0,75,0)",
+    ).run();
     const ambiguous = await handleApp(
       new Request("https://local.test/api/users/SAM/weights", {
         headers: healthAuth,

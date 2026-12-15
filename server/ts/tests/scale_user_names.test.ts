@@ -527,3 +527,104 @@ test("next to a retired person, unknown IDs and active people stay available", a
     h.cleanup();
   }
 });
+
+test("two active people cannot share a short name; a retired person's can be reused", async () => {
+  const h = await harness();
+  try {
+    const person = (name: string, short: string) => ({
+      name,
+      short_name: short,
+      height_cm: "175",
+      birth_date: "1990-01-01",
+      sex: "1",
+      reference_weight_kg: "65",
+      scales: "1",
+    });
+    const taken = (response: Response) =>
+      assert.match(
+        decodeURIComponent(
+          (response.headers.get("location") ?? "").replace(/\+/g, " "),
+        ),
+        /Short name SAM is already used by another person/,
+      );
+    const count = async (short: string) =>
+      (
+        await h.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM users WHERE UPPER(short_name)=?",
+          )
+          .bind(short)
+          .first<{ count: number }>()
+      )?.count;
+    const name = async (id: number) =>
+      (
+        await h.db
+          .prepare("SELECT name FROM users WHERE id=?")
+          .bind(id)
+          .first<{ name: string }>()
+      )?.name;
+    assert.equal((await h.post("/users", person("Sam", "SAM"))).status, 303);
+    taken(await h.post("/users", person("Samuel", "sam")));
+    assert.equal(await count("SAM"), 1);
+    const sam = (await h.db
+      .prepare("SELECT id FROM users WHERE short_name='SAM'")
+      .first<{ id: number }>())!.id;
+
+    // Renaming someone else to a taken short name is refused.
+    assert.equal((await h.post("/users", person("Alex", "ALX"))).status, 303);
+    const alex = (await h.db
+      .prepare("SELECT id FROM users WHERE short_name='ALX'")
+      .first<{ id: number }>())!.id;
+    taken(await h.post(`/users/${alex}`, person("Alex", "SAM")));
+    assert.equal(await name(alex), "Alex");
+
+    // An import can bring a second active SAM (stored in lower case). Both
+    // stay editable as long as their short name doesn't change.
+    await h.db
+      .prepare(
+        "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(9001,'Imported Sam','sam',180,41,0,75,0)",
+      )
+      .run();
+    assert.equal(
+      (await h.post(`/users/${sam}`, person("Sam Smith", "SAM"))).status,
+      303,
+    );
+    assert.equal(await name(sam), "Sam Smith");
+    assert.equal(
+      (await h.post("/users/9001", person("Sam Import", "SAM"))).status,
+      303,
+    );
+    assert.equal(await name(9001), "Sam Import");
+
+    await addReading(h.db, 1, [26954592], 1793937548);
+    taken(
+      await h.post("/readings/1/name-scale-user", {
+        candidate_id: "26954592",
+        ...person("Sammy", "SAM"),
+      }),
+    );
+    assert.equal(
+      await h.db.prepare("SELECT id FROM users WHERE id=26954592").first(),
+      null,
+    );
+
+    // Retired people neither block a short name nor are blocked by one.
+    for (const id of [sam, 9001])
+      assert.equal(
+        (await h.post(`/users/${id}`, { purpose: "retire" })).status,
+        303,
+      );
+    assert.equal((await h.post("/users", person("Samuel", "SAM"))).status, 303);
+    assert.equal(
+      (await h.post(`/users/${alex}`, { purpose: "retire" })).status,
+      303,
+    );
+    assert.equal(
+      (await h.post(`/users/${alex}`, person("Alex", "SAM"))).status,
+      303,
+    );
+    assert.equal(await count("SAM"), 4);
+  } finally {
+    h.cleanup();
+  }
+});
