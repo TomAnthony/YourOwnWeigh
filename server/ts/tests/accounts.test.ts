@@ -230,6 +230,13 @@ test("users edit the profile of their own people only", async () => {
       (await h.db.prepare("SELECT name,height_cm FROM users WHERE id=1").first<{ name: string; height_cm: number }>())?.name,
       "Jane D.",
     );
+    // Short names stay unique here too: Bob already has BOB.
+    const taken = await jane.post("/users/1", { ...profile, short_name: "BOB" });
+    assert.match(location(taken), /BOB/);
+    assert.equal(
+      (await h.db.prepare("SELECT short_name FROM users WHERE id=1").first<{ short_name: string }>())?.short_name,
+      "JAN",
+    );
     assert.equal((await jane.post("/users/2", { ...profile, name: "Mallory" })).status, 404);
     assert.equal(
       (await h.db.prepare("SELECT name FROM users WHERE id=2").first<{ name: string }>())?.name,
@@ -308,6 +315,12 @@ test("the Sync API follows the account: own people only, administrators and read
     // Legacy name with the shared admin password keeps whole-household access.
     assert.equal((await get("/api/users/2/weights", "reader", PASSWORD)).status, 200);
     assert.equal((await get("/api/users/1/weights", "reader", "jane-password-1")).status, 401);
+    // The people list follows the same scope.
+    const people = async (user: string, password: string) =>
+      ((await (await get("/api/users", user, password)).json()) as { users: { id: number }[] }).users.map((u) => u.id);
+    assert.deepEqual(await people("jane", "jane-password-1"), [1]);
+    assert.deepEqual(await people("owner", PASSWORD), [1, 2]);
+    assert.equal((await get("/api/users", "jane", "wrong-password")).status, 401);
   } finally {
     h.close();
   }

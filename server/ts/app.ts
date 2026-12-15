@@ -1043,6 +1043,21 @@ async function assertShortNameFree(
   if ((await activeByShortName(db, short, exceptId)).length)
     throw new Error(`Short name ${short} is already used by another person`);
 }
+/** Checks an edited person's short name only when an active person changes it,
+ * so people who already share one (from an import) can still be edited. */
+async function assertChangedShortNameFree(
+  db: D1Database,
+  id: number,
+  short: string,
+): Promise<void> {
+  const current = await one<{ short_name: string; active: number }>(
+    db,
+    "SELECT short_name,active FROM users WHERE id=?",
+    id,
+  );
+  if (current?.active && current.short_name.toUpperCase() !== short)
+    await assertShortNameFree(db, short, id);
+}
 
 // Failed attempts only: ordinary household polling never consumes this budget.
 async function authLimit(
@@ -1804,12 +1819,13 @@ export async function handleApp(
     }
   }
   if (path === "/api/users" && method === "GET") {
-    if (!(await readingsAuthorized(db, request))) return readingsUnauthorized();
+    const scope = await readingsScope(db, request);
+    if (!scope) return readingsUnauthorized();
     return json({
       users: (
         await rows<{ id: number; name: string; short_name: string }>(
           db,
-          "SELECT id,name,short_name FROM users WHERE active=1 ORDER BY id",
+          `SELECT id,name,short_name FROM users WHERE active=1${scope.all ? "" : ` AND id IN (${scope.userIds.map(Number).join(",") || "NULL"})`} ORDER BY id`,
         )
       ).map((u) => ({ id: u.id, name: u.name, short_name: u.short_name })),
     });
@@ -3315,6 +3331,7 @@ async function browserPost(
       if (account.role !== "admin") {
         // Accounts edit the profile of their own people only: no scales, no retiring.
         const profile = parsedUser(form);
+        await assertChangedShortNameFree(db, id, profile.short);
         await run(
           db,
           "UPDATE users SET name=?,short_name=?,height_cm=?,age_years=?,birth_date=?,sex=?,reference_weight_kg=? WHERE id=?",
@@ -3327,7 +3344,7 @@ async function browserPost(
           profile.weight,
           id,
         );
-        await queueRosterEdits(db, id);
+        await queueRosterEdits(db);
         return go(
           "/account",
           "User updated; roster edits will be sent to supported scales on their next connection",
@@ -3342,15 +3359,7 @@ async function browserPost(
         return go("/users", "User retired; historical readings remain");
       }
       const user = parsedUser(form);
-      // Only an active person's changed short name is checked, so people who
-      // already share one (from an import) can still be edited.
-      const current = await one<{ short_name: string; active: number }>(
-        db,
-        "SELECT short_name,active FROM users WHERE id=?",
-        id,
-      );
-      if (current?.active && current.short_name.toUpperCase() !== user.short)
-        await assertShortNameFree(db, user.short, id);
+      await assertChangedShortNameFree(db, id, user.short);
       const memberships = await updateMemberships(db, id, user.scales);
       const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
