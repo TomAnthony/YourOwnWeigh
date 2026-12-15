@@ -592,7 +592,10 @@ async function newSession(
     );
   }
   let users: object[] | undefined;
-  if (!classic && (scale.roster_enabled || model?.localRoster)) {
+  if (
+    (!classic || model?.classicRoster) &&
+    (scale.roster_enabled || model?.localRoster)
+  ) {
     try {
       users = await roster(env, scale);
     } catch {
@@ -668,7 +671,7 @@ async function newSession(
       ),
     );
   }
-  if (!classic && scale.roster_enabled) {
+  if ((!classic || model?.classicRoster) && scale.roster_enabled) {
     statements.push(
       env.DB.prepare(
         `UPDATE scales SET roster_enabled=0,roster_last_sent_at=? WHERE id=? AND ${present}`,
