@@ -23,7 +23,7 @@ This repo provides several components:
   - acts as the firmware management interface (with the bridge)
 - shortcuts/scripts that help you automatically sync this data (e.g. into Apple Health)
 
-You can easily import your devices, and registered scale user roster into YOW, so you can continue right where you left off.
+You can easily import your devices, and registered scale user roster into YOW, so you can continue right where you left off. Each person's past readings come along too: upload their Withings data export (the ZIP from "Download my data") on their readings page.
 
 <img src="docs/screenshot.png" alt="YOW Dashboard Screenshot" width="1024">
 

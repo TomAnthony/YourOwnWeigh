@@ -25,6 +25,10 @@ const e = escapeHtml;
 const n = (value: unknown) => Number(value ?? 0);
 export const hidden = (csrf: string) =>
   `<input type="hidden" name="_csrf" value="${e(csrf)}">`;
+/** app.js fills in every zone and preselects the browser's own. */
+export function timeZoneSelect(name: string, value = "", id = ""): string {
+  return `<select name="${e(name)}"${id ? ` id="${e(id)}"` : ""} data-timezone-select data-selected-zone="${e(value)}"><option value="${e(value || "UTC")}">${e(value || "UTC")}</option></select>`;
+}
 const option = (value: string | number, label: string, selected: unknown) =>
   `<option value="${e(value)}"${String(value) === String(selected) ? " selected" : ""}>${e(label)}</option>`;
 export const timeLabel = (
@@ -369,10 +373,17 @@ export function userReadingsPage(
   metric = 1,
   language: Language = "en",
   showScale = true,
+  historyImport?: { csrf: string; scales: Row[]; healthSync: boolean },
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
-  return `<section><a href="/">${T("userReadings.back")}</a><h1>${e(t("userReadings.title", { name: String(user.name ?? "") }))}</h1>${metricPicker(metrics, metric, "metric", {}, t)}
+  const title = e(t("userReadings.title", { name: String(user.name ?? "") }));
+  const importing = historyImport?.scales.length ? historyImport : null;
+  return `<section><a href="/">${T("userReadings.back")}</a>${
+    importing
+      ? `<div class="page-heading"><h1>${title}</h1><div class="actions"><button type="button" class="secondary" data-open-dialog="history-import-dialog">${T("import.button")}</button></div></div>${historyImportDialog(user, importing, t)}`
+      : `<h1>${title}</h1>`
+  }${metricPicker(metrics, metric, "metric", {}, t)}
     ${
       readings.length
         ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th>${showScale ? `<th>${T("dashboard.scale")}</th>` : ""}<th>${T("userReadings.attribution")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}</tr></thead><tbody>${readings
@@ -383,6 +394,81 @@ export function userReadingsPage(
             .join("")}</tbody></table></div>`
         : `<p class="empty">${T("userReadings.none")}</p>`
     }</section>`;
+}
+/** Upload a Withings data export for one person; the next page previews it. */
+function historyImportDialog(
+  user: Row,
+  {
+    csrf,
+    scales,
+    healthSync,
+  }: { csrf: string; scales: Row[]; healthSync: boolean },
+  t: Translate,
+): string {
+  const T = (key: MessageKey) => e(t(key));
+  return `<dialog id="history-import-dialog"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("import.title")}</h2><p>${T("import.intro")}</p>
+    <form action="/users/${e(user.id)}/import" method="post" enctype="multipart/form-data">${hidden(csrf)}
+    <label>${T("import.files")}<input type="file" name="files" accept=".zip,.csv" multiple required></label>
+    <label>${T("import.zone")}${timeZoneSelect("zone")}</label><p class="hint">${T("import.zoneHint")}</p>
+    ${scales.length > 1 ? `<label>${T("dashboard.scale")}<select name="scale_id" required><option value="">${T("users.chooseScale")}</option>${scales.map((s) => option(s.id, String(s.label), "")).join("")}</select></label>` : ""}
+    ${healthSync ? `<label><input type="checkbox" name="health_sync" value="1"> ${T("import.healthSync")}</label><p class="hint">${T("import.healthSyncHint")}</p>` : ""}
+    <button>${T("import.preview")}</button></form></dialog>`;
+}
+/** What a Withings export would add, before anything is written. */
+export function historyImportReview(r: {
+  user: Row;
+  csrf: string;
+  importId: string | null;
+  otherOwner: string | null;
+  fresh: Array<{ meastime: number; measures: Array<{ type: number }> }>;
+  duplicates: number;
+  pressureRows: number;
+  notes: Array<{ source: string; reason: string }>;
+  zone: string;
+  scale: string | null;
+  synced: boolean;
+  language: Language;
+}): string {
+  const t = translator(r.language);
+  const T = (key: MessageKey) => e(t(key));
+  const back = `/users/${e(r.user.id)}/readings`;
+  const weighIns = r.fresh.filter((g) =>
+    g.measures.some((m) => m.type === 1),
+  ).length;
+  const row = (label: string, value: string) =>
+    `<dt>${e(label)}</dt><dd>${value}</dd>`;
+  const shown = r.notes.slice(0, 20);
+  const warning = r.otherOwner
+    ? `<p class="notice" role="alert">${e(t("import.otherPerson", { owner: r.otherOwner, name: String(r.user.name ?? ""), short: String(r.user.short_name ?? "") }))}</p>`
+    : "";
+  return `<section><h1>${e(t("import.reviewTitle", { name: String(r.user.name ?? "") }))}</h1>${warning}<dl>${
+    row(t("import.weighIns"), String(weighIns)) +
+    row(t("import.withoutWeight"), String(r.fresh.length - weighIns)) +
+    row(t("import.duplicates"), String(r.duplicates)) +
+    row(t("import.pressure"), String(r.pressureRows)) +
+    (r.fresh.length
+      ? row(
+          t("import.period"),
+          `${timeLabel(r.fresh[0].meastime, r.language)} – ${timeLabel(r.fresh[r.fresh.length - 1].meastime, r.language)}`,
+        )
+      : "") +
+    row(t("import.zone"), e(r.zone)) +
+    (r.scale ? row(t("dashboard.scale"), e(r.scale)) : "") +
+    (r.fresh.length && weighIns
+      ? row(
+          "Apple Health",
+          T(r.synced ? "import.healthSkipped" : "import.healthSent"),
+        )
+      : "")
+  }</dl>${
+    shown.length
+      ? `<h2>${T("import.notes")}</h2><ul>${shown.map((n) => `<li>${e(n.source)}: ${e(translateMessage(n.reason, r.language))}</li>`).join("")}</ul>${r.notes.length > shown.length ? `<p class="hint">${e(t("import.moreNotes", { count: String(r.notes.length - shown.length) }))}</p>` : ""}`
+      : ""
+  }${
+    r.importId
+      ? `<form action="/users/${e(r.user.id)}/import/confirm" method="post">${hidden(r.csrf)}<input type="hidden" name="import_id" value="${e(r.importId)}"><div class="dialog-actions"><button>${T("import.confirm")}</button><a href="${back}">${T("common.cancel")}</a></div></form>`
+      : `<p>${T("import.nothingNew")}</p><a href="${back}">${T("import.backToReadings")}</a>`
+  }</section>`;
 }
 function personFields(user: Row | null, t: Translate): string {
   const T = (key: MessageKey) => e(t(key));
