@@ -14,7 +14,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { LocalSqlite } from "./sqlite.ts";
-import { handleApp, type AppEnv } from "./app.ts";
+import { handleApp, requestLimit, type AppEnv } from "./app.ts";
 import { captureWithings, firmwareOffer } from "./withings_capture.ts";
 import { NodeBridge } from "./bridge_node.ts";
 import { forwardedScheme, isTrustedProxyPeer } from "./proxy.ts";
@@ -136,8 +136,7 @@ export function localListener(
     try {
       let size = 0;
       const chunks: Buffer[] = [];
-      const limit =
-        url.pathname === "/api/backup/import" ? 10 * 1024 * 1024 : 256000;
+      const limit = requestLimit(url.pathname);
       for await (const chunk of incoming) {
         size += chunk.length;
         if (size > limit) {

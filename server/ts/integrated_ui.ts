@@ -16,14 +16,11 @@ import {
   hidden,
   LOW_BATTERY,
   timeLabel,
+  timeZoneSelect,
 } from "./ui.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import type { WebhookResult } from "./webhooks.ts";
 type Row = Record<string, any>;
-
-export function timeZoneSelect(name: string, value = "", id = ""): string {
-  return `<select name="${e(name)}"${id ? ` id="${e(id)}"` : ""} data-timezone-select data-selected-zone="${e(value)}"><option value="${e(value || "UTC")}">${e(value || "UTC")}</option></select>`;
-}
 
 export function firmwareWorkspace(
   csrf: string,

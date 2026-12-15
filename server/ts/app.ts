@@ -12,6 +12,16 @@ import {
 } from "./recognition.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
 import {
+  MAX_UPLOAD_BYTES,
+  convertExport,
+  exportFiles,
+  importStatements,
+  planImport,
+  dropStagedImport,
+  stageImport,
+  stagedImport,
+} from "./withings_import.ts";
+import {
   firmwareObservation,
   firmwareVersion,
 } from "./firmware_observation.ts";
@@ -60,6 +70,7 @@ import {
   setupPage,
   severalScales,
   userReadingsPage,
+  historyImportReview,
   usersPage,
 } from "./ui.ts";
 
@@ -359,6 +370,32 @@ async function currentAccount(
 /** Admins see every person; other accounts only the people linked to them. */
 const canSeeUser = (account: Account, userId: number): boolean =>
   account.role === "admin" || account.userIds.includes(userId);
+/** Largest request body accepted for a path: uploads get more room. */
+export function requestLimit(path: string): number {
+  if (path === "/api/backup/import") return 10 * 1024 * 1024;
+  if (/^\/users\/\d+\/import$/.test(path)) return MAX_UPLOAD_BYTES + 65536;
+  return 256000;
+}
+/** Scales a history import can be filed under: the person's own scales,
+ * or every scale if they are on none yet. */
+async function historyImportScales(db: D1Database, userId: number) {
+  const own = await rows(
+    db,
+    "SELECT s.id,s.label FROM scales s JOIN scale_users su ON su.scale_id=s.id WHERE su.user_id=? ORDER BY s.label,s.id",
+    userId,
+  );
+  return own.length
+    ? own
+    : rows(db, "SELECT id,label FROM scales ORDER BY label,id");
+}
+/** The person syncs to Apple Health if the shortcut confirmed a reading. */
+async function usesHealthSync(db: D1Database, userId: number) {
+  return !!(await one(
+    db,
+    "SELECT 1 FROM health_sync_receipts WHERE user_id=? LIMIT 1",
+    userId,
+  ));
+}
 /** SQL fragment limiting `column` to the people an account may see. */
 const userScope = (account: Account, column: string): string =>
   account.role === "admin"
@@ -1858,8 +1895,7 @@ export async function handleApp(
     return healthSyncApi(db, request, url, healthSync[1], healthSync[2]);
   if (
     request.headers.has("Content-Length") &&
-    Number(request.headers.get("Content-Length")) >
-      (path === "/api/backup/import" ? 10 * 1024 * 1024 : 256000)
+    Number(request.headers.get("Content-Length")) > requestLimit(path)
   ) {
     return new Response("Request too large", { status: 413 });
   }
@@ -2022,6 +2058,114 @@ export async function handleApp(
       );
     }
     return json({ error: "Not found" }, 404);
+  }
+  const historyImport = /^\/users\/(\d+)\/import(\/confirm)?$/.exec(path);
+  if (historyImport && method === "POST") {
+    if (!account) return go("/login");
+    const form = await request.formData();
+    if (!equal(formText(form, "_csrf"), csrf))
+      return new Response("Invalid CSRF token", { status: 403 });
+    const userId = Number(historyImport[1]);
+    // An account that may not see the person gets its errors on the dashboard.
+    const back = canSeeUser(account, userId)
+      ? `/users/${userId}/readings`
+      : "/";
+    try {
+      const user = await one(
+        db,
+        "SELECT id,name,short_name FROM users WHERE id=?",
+        userId,
+      );
+      if (!user || !canSeeUser(account, userId))
+        throw new Error("Unknown user");
+      if (historyImport[2]) {
+        const importId = formText(form, "import_id");
+        const staged = await stagedImport(db, importId, browser.token_hash);
+        if (staged.userId !== userId) throw new Error("Unknown user");
+        // Check again: the scale may have uploaded since the preview.
+        const { fresh } = await planImport(db, userId, staged.groups);
+        const { inserts, receipts } = await importStatements(
+          db,
+          userId,
+          staged.scaleId,
+          fresh,
+          staged.synced,
+        );
+        let imported = 0;
+        for (let i = 0; i < inserts.length; i += 100)
+          for (const result of await db.batch(inserts.slice(i, i + 100)))
+            imported += result.meta.changes ?? 0;
+        for (let i = 0; i < receipts.length; i += 100)
+          await db.batch(receipts.slice(i, i + 100));
+        await dropStagedImport(db, importId);
+        await db.batch([refreshRecognitionWeight(db, userId)]);
+        await queueRosterEdits(db);
+        return go(back, `Imported ${imported} readings`);
+      }
+      const scales = await historyImportScales(db, userId);
+      const scale =
+        scales.length === 1
+          ? scales[0]
+          : scales.find((s) => s.id === formInteger(form, "scale_id"));
+      if (!scale)
+        throw new Error(scales.length ? "Choose a scale" : "Add a scale first");
+      const zone = formText(form, "zone");
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: zone || "-" });
+      } catch {
+        throw new Error("Unknown time zone");
+      }
+      const uploads = form
+        .getAll("files")
+        .filter((f): f is File => f instanceof File && f.size > 0);
+      if (!uploads.length) throw new Error("Choose the export files");
+      const files = await exportFiles(uploads);
+      const owner = files.find((f) => f.owner)?.owner;
+      const converted = convertExport(files, zone);
+      const { fresh, duplicates } = await planImport(
+        db,
+        userId,
+        converted.groups,
+      );
+      const synced = !(
+        (await usesHealthSync(db, userId)) &&
+        formText(form, "health_sync") === "1"
+      );
+      const importId = fresh.length
+        ? await stageImport(db, {
+            session: browser.token_hash,
+            userId,
+            scaleId: scale.id,
+            synced,
+            zone,
+            groups: fresh,
+          })
+        : null;
+      return page(
+        t("import.title"),
+        historyImportReview({
+          user,
+          csrf,
+          importId,
+          otherOwner:
+            owner &&
+            owner.toLowerCase() !== String(user.short_name ?? "").toLowerCase()
+              ? owner
+              : null,
+          fresh,
+          duplicates,
+          pressureRows: converted.pressureRows,
+          notes: converted.notes,
+          zone,
+          scale: scales.length > 1 ? String(scale.label) : null,
+          synced,
+          language,
+        }),
+        "/readings",
+      );
+    } catch (error) {
+      return go(back, safeError(error));
+    }
   }
   if (method === "POST") {
     const submitted = await request.formData();
@@ -2213,6 +2357,11 @@ export async function handleApp(
         metric,
         language,
         severalScales(await scaleCount(db)),
+        {
+          csrf,
+          scales: await historyImportScales(db, id),
+          healthSync: await usesHealthSync(db, id),
+        },
       ),
       "/readings",
     );
