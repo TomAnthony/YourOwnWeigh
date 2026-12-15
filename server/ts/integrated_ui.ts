@@ -249,7 +249,7 @@ export function accountsSection(
         return `<dialog id="edit-account-${e(a.id)}"><button type="button" class="dialog-close" data-close-dialog aria-label="${T("common.close")}">×</button><h2>${e(t("users.edit", { name: String(a.username) }))}</h2><form action="/accounts/${e(a.id)}" method="post">${hidden(csrf)}
       ${roleSelect(String(a.role), self)}${checkboxes(links.get(Number(a.id)) ?? new Set())}
       ${self ? "" : `<label><input type="checkbox" name="disabled" value="1"${a.disabled ? " checked" : ""}> ${T("accounts.disable")}</label>`}
-      <label>${T("accounts.resetPassword")}<input name="password" type="password" minlength="8" autocomplete="new-password"></label>
+      ${self ? "" : `<label>${T("accounts.resetPassword")}<input name="password" type="password" minlength="8" autocomplete="new-password"></label>`}
       <div class="dialog-actions"><button>${T("users.save")}</button></div></form>
       ${self ? "" : `<div class="dialog-actions"><form action="/accounts/${e(a.id)}/delete" method="post" data-confirm="${T("accounts.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("accounts.delete")}</button></form></div>`}</dialog>`;
       })

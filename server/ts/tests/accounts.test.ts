@@ -253,6 +253,42 @@ test("users edit the profile of their own people only", async () => {
   }
 });
 
+test("an administrator editing a profile on the account page keeps scales and own password", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await h.db.prepare("INSERT INTO scale_users(scale_id,user_id,rank) VALUES(1,1,0)").run();
+    const page = await (await admin.call("/account")).text();
+    assert.match(page, /name="purpose" value="profile"/);
+    const saved = await admin.post("/users/1", {
+      purpose: "profile",
+      name: "Jane D.",
+      short_name: "JAN",
+      height_cm: "171",
+      birth_date: "",
+      age_years: "31",
+      sex: "1",
+      reference_weight_kg: "69",
+    });
+    assert.match(location(saved), /^\/account/);
+    assert.equal(
+      (await h.db.prepare("SELECT name FROM users WHERE id=1").first<{ name: string }>())?.name,
+      "Jane D.",
+    );
+    assert.ok(await h.db.prepare("SELECT 1 AS x FROM scale_users WHERE scale_id=1 AND user_id=1").first());
+    // The own password changes on the account page only, so this session stays.
+    const own = (await h.db.prepare("SELECT id FROM accounts WHERE username='owner'").first<{ id: number }>())!.id;
+    assert.doesNotMatch(
+      await (await admin.call("/admin")).text(),
+      new RegExp(`action="/accounts/${own}" method="post">[^]*?name="password"[^]*?</form>`),
+    );
+    await admin.post(`/accounts/${own}`, { password: "another-password-1" }, "/admin");
+    assert.equal((await admin.call("/admin")).status, 200);
+  } finally {
+    h.close();
+  }
+});
+
 test("administrators cannot demote, block or delete their own account", async () => {
   const h = await household();
   try {
@@ -387,6 +423,14 @@ test("a backup carries the accounts and their people, restoring access replaces 
       r.key === "accounts" ? { ...r, value: JSON.stringify([{ username: "x", role: "root" }]) } : r,
     );
     await assert.rejects(stageBackup(target.db, JSON.stringify(broken), "admin"), /Invalid access settings/);
+    // Restoring access must leave an administrator who can sign in.
+    const noAdmin = structuredClone(backup);
+    noAdmin.accessSettings = noAdmin.accessSettings.map((r) =>
+      r.key === "accounts"
+        ? { ...r, value: JSON.stringify(JSON.parse(String(r.value)).filter((a: { role: string }) => a.role !== "admin")) }
+        : r,
+    );
+    await assert.rejects(stageBackup(target.db, JSON.stringify(noAdmin), "admin"), /Invalid access settings/);
   } finally {
     source.close();
     target.close();
