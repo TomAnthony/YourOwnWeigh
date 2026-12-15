@@ -23,7 +23,7 @@ This repo provides several components:
   - acts as the firmware management interface (with the bridge)
 - shortcuts/scripts that help you automatically sync this data (e.g. into Apple Health)
 
-You can easily import your devices, and registered scale user roster into YOW, so you can continue right where you left off.
+You can easily import your devices, and registered scale user roster into YOW, so you can continue right where you left off. Each person's past readings come along too: upload their Withings data export (the ZIP from "Download my data") on their readings page.
 
 <img src="docs/screenshot.png" alt="YOW Dashboard Screenshot" width="1024">
 
@@ -70,7 +70,7 @@ npm run setup:cloudflare -- --name YOUR-SHORT-WORKER-NAME --deploy
 
 _Choose a short Worker name_: the complete hostname must fit your scale's character limit below.
 
-3. Open the HTTPS URL printed by Wrangler. Enter the bootstrap token, then set an admin password. The Sync API (for reading data out of YOW) uses it too, by default (you can override).
+3. Open the HTTPS URL printed by Wrangler. Enter the bootstrap token, then pick a username and password for the first administrator. The Sync API (for reading data out of YOW) accepts account logins too, and a shared household login (`reader`) by default (you can override). Administrators add more accounts under Admin (which also holds display, backup and Sync API settings); a user account only sees and edits the people linked to it.
 4. Install and start the Python bridge:
 
    ```sh

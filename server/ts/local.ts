@@ -14,7 +14,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { LocalSqlite } from "./sqlite.ts";
-import { handleApp, type AppEnv } from "./app.ts";
+import { handleApp, requestLimit, type AppEnv } from "./app.ts";
 import { captureWithings, firmwareOffer } from "./withings_capture.ts";
 import { NodeBridge } from "./bridge_node.ts";
 import { forwardedScheme, isTrustedProxyPeer } from "./proxy.ts";
@@ -136,8 +136,7 @@ export function localListener(
     try {
       let size = 0;
       const chunks: Buffer[] = [];
-      const limit =
-        url.pathname === "/api/backup/import" ? 10 * 1024 * 1024 : 256000;
+      const limit = requestLimit(url.pathname);
       for await (const chunk of incoming) {
         size += chunk.length;
         if (size > limit) {
@@ -192,9 +191,13 @@ export async function startLocal() {
   const store = new LocalSqlite(dbPath);
   const tokenPath = join(dirname(dbPath), "bootstrap-token.txt");
   let bootstrap = config.YOW_BOOTSTRAP_TOKEN;
-  const initialized = await store
-    .prepare("SELECT value FROM settings WHERE key='admin_password'")
-    .first();
+  const initialized =
+    (await store
+      .prepare("SELECT 1 AS found FROM accounts WHERE role='admin' LIMIT 1")
+      .first()) ||
+    (await store
+      .prepare("SELECT value FROM settings WHERE key='admin_password'")
+      .first());
   if (!bootstrap && !initialized) {
     if (existsSync(tokenPath))
       bootstrap = readFileSync(tokenPath, "utf8").trim();
