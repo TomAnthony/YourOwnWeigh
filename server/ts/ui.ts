@@ -291,13 +291,14 @@ function nameScaleUserDialog(
   ids: number[],
   csrf: string,
   t: Translate,
+  weightUnit = "kg",
 ): string {
   const T = (key: MessageKey) => e(t(key));
   return `<dialog id="name-scale-user-${e(reading.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("readings.nameScaleUser")}</h2>
     <p>${T("readings.nameScaleUserIntro")} <code>${e(ids.join(", "))}</code></p>
     <form action="/readings/${e(reading.id)}/name-scale-user" method="post">${hidden(csrf)}
       ${ids.length > 1 ? `<label>${T("readings.scaleId")}<select name="candidate_id">${ids.map((id) => option(id, String(id), "")).join("")}</select></label>` : `<input type="hidden" name="candidate_id" value="${e(ids[0])}">`}
-      ${personFields({ reference_weight_kg: readingWeightKg(reading) }, t)}
+      ${personFields({ reference_weight_kg: readingWeightKg(reading) }, t, weightUnit)}
       <div class="dialog-actions"><button>${T("readings.saveAndAssign")}</button><button class="secondary" type="button" data-close-dialog>${T("common.cancel")}</button></div>
     </form></dialog>`;
 }
@@ -340,7 +341,7 @@ export function readingsPage(
     }
     ${readings
       .filter((r) => !r.user_id && unnamedIds(r, users).length)
-      .map((r) => nameScaleUserDialog(r, unnamedIds(r, users), csrf, t))
+      .map((r) => nameScaleUserDialog(r, unnamedIds(r, users), csrf, t, unit))
       .join("")}</section>`;
 }
 export function userReadingsPage(
@@ -365,14 +366,35 @@ export function userReadingsPage(
         : `<p class="empty">${T("userReadings.none")}</p>`
     }</section>`;
 }
-function personFields(user: Row | null, t: Translate): string {
+// The recognition weight is always stored in kilograms; lb/st is only a display
+// and entry unit, converted at the edges and mirroring weightLabel().
+const LB_PER_KG = 2.2046226218487757;
+function weightField(user: Row | null, unit: string, t: Translate): string {
+  const T = (key: MessageKey) => e(t(key));
+  const label = T("users.recognitionWeight");
+  const title = T("users.recognitionHint");
+  const has = user?.reference_weight_kg != null;
+  const kg = n(user?.reference_weight_kg);
+  if (unit === "lb") {
+    const lb = has ? (kg * LB_PER_KG).toFixed(1) : "";
+    return `<label>${label} (lb)<input name="reference_weight_lb" type="number" step="0.1" value="${lb}" title="${title}" required></label>`;
+  }
+  if (unit === "st") {
+    const tenths = Math.round(kg * LB_PER_KG * 10);
+    const st = has ? Math.floor(tenths / 140) : "";
+    const lb = has ? ((tenths % 140) / 10).toFixed(1) : "";
+    return `<label>${label}<span class="field-pair"><input name="reference_weight_st" type="number" step="1" min="0" value="${st}" aria-label="${T("users.stone")}" title="${title}" required>st<input name="reference_weight_lb" type="number" step="0.1" min="0" max="13.9" value="${lb}" aria-label="${T("users.pounds")}" required>lb</span></label>`;
+  }
+  return `<label>${label} (kg)<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${title}" required></label>`;
+}
+function personFields(user: Row | null, t: Translate, weightUnit = "kg"): string {
   const T = (key: MessageKey) => e(t(key));
   return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
     <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" value="${e(user?.height_cm)}" required></label>
     <label>${T("users.birthDate")}<input name="birth_date" type="date" value="${e(user?.birth_date)}"></label>
     <label>${T("users.approxAge")}<input name="age_years" type="number" step="0.1" value="${e(user?.age_years)}"></label>
     <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
-    <label>${T("users.recognitionWeight")}<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${T("users.recognitionHint")}" required></label></div>`;
+    ${weightField(user, weightUnit, t)}</div>`;
 }
 /** One person's screens on one scale: reorder by dragging the handle or with
  * the arrows, show or hide by ticking the box (app.js moves the row between
@@ -406,10 +428,11 @@ function userFields(
   scales: Row[],
   members: Set<number>,
   t: Translate,
+  weightUnit = "kg",
   screens?: Map<number, ScreenChoice>,
 ): string {
   const T = (key: MessageKey) => e(t(key));
-  return `${personFields(user, t)}
+  return `${personFields(user, t, weightUnit)}
     <fieldset><legend>${T("nav.scales")}</legend>${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</fieldset>${scales
       .filter((s) => members.has(s.id) && screens?.has(s.id))
       .map((s) => screenOrder(s, screens!.get(s.id)!, t))
@@ -420,6 +443,7 @@ export function usersPage(
   scales: Row[],
   memberships: Map<number, Set<number>>,
   csrf: string,
+  weightUnit = "kg",
   preview?: {
     scale: Row;
     users: Row[];
@@ -473,13 +497,13 @@ export function usersPage(
     <dialog id="import-users-dialog"${importScaleId ? " data-auto-open" : ""}><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("users.importWithings")}</h2>
       <p>${T("users.importIntro")}</p>
       ${fetchMode ? `<form action="/users/fetch-withings" method="post">${hidden(csrf)}<label>${T("dashboard.scale")}<select name="scale_id" required><option value="">${T("users.chooseScale")}</option>${scales.map((s) => option(s.id, s.label, importScaleId ?? "")).join("")}</select></label><button>${T("users.fetch")}</button></form>` : `<p>${T("users.importUnavailable")}</p>`}</dialog>
-    <dialog id="add-user-dialog"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("users.add")}</h2><form action="/users" method="post">${hidden(csrf)}${userFields(null, scales, new Set(), t)}<button>${T("users.save")}</button></form></dialog>
+    <dialog id="add-user-dialog"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("users.add")}</h2><form action="/users" method="post">${hidden(csrf)}${userFields(null, scales, new Set(), t, weightUnit)}<button>${T("users.save")}</button></form></dialog>
     ${users
       .map(
         (
           u,
         ) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2>
-      <form action="/users/${e(u.id)}" method="post">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), t, screens.get(u.id))}<div class="dialog-actions"><button>${T("users.save")}</button></div></form>
+      <form action="/users/${e(u.id)}" method="post">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), t, weightUnit, screens.get(u.id))}<div class="dialog-actions"><button>${T("users.save")}</button></div></form>
       <div class="dialog-actions"><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="retire"><button class="secondary">${T("users.retire")}</button></form>
       <form action="/users/${e(u.id)}/delete" method="post" data-confirm="${T("users.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("users.delete")}</button></form></div></dialog>`,
       )

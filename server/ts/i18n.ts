@@ -125,7 +125,9 @@ const en = {
   "users.sex": "Sex",
   "users.male": "Male",
   "users.female": "Female",
-  "users.recognitionWeight": "Recognition Weight (kg)",
+  "users.recognitionWeight": "Recognition Weight",
+  "users.stone": "Stone",
+  "users.pounds": "Pounds",
   "users.recognitionHint":
     "Updated from the latest assigned weigh-in and sent on the scale’s next Wi-Fi sync.",
   "users.importWithings": "Import From Withings",
@@ -856,7 +858,9 @@ const de: Record<MessageKey, string> = {
   "users.sex": "Geschlecht",
   "users.male": "Männlich",
   "users.female": "Weiblich",
-  "users.recognitionWeight": "Erkennungsgewicht (kg)",
+  "users.recognitionWeight": "Erkennungsgewicht",
+  "users.stone": "Stone",
+  "users.pounds": "Pfund",
   "users.recognitionHint":
     "Wird aus der letzten zugeordneten Messung übernommen und beim nächsten WLAN-Sync an die Waage gesendet.",
   "users.importWithings": "Aus Withings importieren",
