@@ -16,8 +16,9 @@ import {
   firmwareObservation,
   sessionFirmware,
 } from "./firmware_observation.ts";
+import { queueReadingWebhook, type WebhookEnv } from "./webhooks.ts";
 
-interface ScaleEnv {
+interface ScaleEnv extends WebhookEnv {
   DB: D1Database;
 }
 
@@ -1136,11 +1137,15 @@ async function measure(
   const seen = new Set((previous ?? []).map((row) => row.payload_hash));
   let newGroups = 0;
   let duplicateGroups = 0;
+  const created: string[] = [];
   const statements: D1PreparedStatement[] = [];
   for (const [position, group] of parsed.groups.entries()) {
     const digest = digests[position];
     if (seen.has(digest)) duplicateGroups++;
-    else newGroups++;
+    else {
+      newGroups++;
+      created.push(digest);
+    }
     seen.add(digest);
     const quality =
       group.meastime >= 946684800 && group.meastime <= timestamp + 86400
@@ -1202,6 +1207,9 @@ async function measure(
   if (userId !== null)
     statements.push(refreshRecognitionWeight(env.DB, userId));
   await env.DB.batch(statements);
+  // After the commit, and never awaited: a slow or failing receiver must not
+  // delay the scale or make it resend stored readings.
+  queueReadingWebhook(env, "reading.created", "payload_hash", created);
   if (scaleModel(scale.model)?.classicGates) {
     return json({
       status: 0,
