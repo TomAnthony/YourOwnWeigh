@@ -72,8 +72,9 @@ Worker over HTTPS; the firmware and server protocol do not depend on that host O
 | Weight/body-composition and heart-rate-only groups | Stored with the correct user; raw types and metadata retained |
 
 General readings API and metric-discovery behavior are covered by automated
-tests. Weight is the default; other metrics appear after receipt. Apple Health
-continues to use the weight-only queue.
+tests. Weight is the default; other metrics appear after receipt. The health-sync queue offers
+weight by default, and BMI, body fat and fat-free mass when requested, each
+acknowledged separately.
 
 WBS13 firmware and server support are established by these results. Factory-reset
 previously Withings-registered scales before setup; access without that reset

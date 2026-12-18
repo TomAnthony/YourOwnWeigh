@@ -21,8 +21,10 @@ Measurement-only groups have `weight_value:null` and `weight_unit:null`.
 `measures_json` preserves item metadata such as `position`; `group_json` preserves
 the complete group, including `algo` and unknown fields. Pre-metric backups may
 omit `group_json`; import supplies `null`. These JSON strings are validated before
-staging, and richer readings and existing weight-only Health receipts survive
-both merge and replace.
+staging, and richer readings and Health receipts survive both merge and replace.
+A receipt row has `user_id`, `reading_id`, `metric` (`weight_kg`, `bmi`,
+`fat_ratio_pct` or `fat_free_mass_kg`) and `synced_at`. Older backups may omit
+`metric`; import supplies `weight_kg`. Any other metric is rejected.
 
 User rows include nullable `reference_weight_at`, the measurement timestamp used
 with the recognition weight. Older backups may omit it; import supplies `null`
@@ -36,7 +38,7 @@ containing `import_id` and a digest. `POST /api/backup/commit` requires these,
 existing sessions. Otherwise current passwords remain.
 
 Merge keeps local edits, matches users by numeric Withings ID and scales by MAC,
-and remaps reading/scale references while deduplicating readings and receipts.
+and remaps reading/scale references while deduplicating readings and receipts (one receipt per user, reading and metric).
 A matching MAC with a different model or secret is an error. Replace removes
 household rows and restores the staged data. The final change is one SQLite
 transaction or D1 batch; staging failures never replace active data. A committed
