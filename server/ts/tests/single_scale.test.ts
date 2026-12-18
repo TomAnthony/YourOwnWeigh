@@ -32,6 +32,7 @@ const reading = {
   scale_label: "Bathroom",
   weight_value: 70000,
   weight_unit: -3,
+  measures_json: "[]",
   measured_at: 1793000000,
   attribution: "device",
 };

@@ -157,6 +157,8 @@ async function harness(model = "WBS13") {
   };
 }
 
+const ALL_METRICS = "weight_kg,bmi,fat_ratio_pct,fat_free_mass_kg";
+
 test("Health sync and general readings return numeric kilograms with unchanged raw values", async () => {
   const h = await harness();
   try {
@@ -214,6 +216,15 @@ test("Health sync and general readings return numeric kilograms with unchanged r
         (
           await h.api(
             `/api/users/17/health-sync/ack?reading_id=${health.reading.id}`,
+            "POST",
+          )
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await h.api(
+            `/api/users/17/health-sync/ack?reading_id=${health.reading.id}&metric=bmi`,
             "POST",
           )
         ).status,
@@ -726,7 +737,30 @@ test("WBS13 authenticates, receives its local roster every session and stores mi
       200,
     );
     health = (await (
-      await h.api("/api/users/17/health-sync/next")
+      await h.api(
+        `/api/users/17/health-sync/next?metrics=${ALL_METRICS}`,
+      )
+    ).json()) as any;
+    assert.equal(health.reading.id, saved[0].id);
+    assert.equal(health.reading.fat_free_mass_kg, 60);
+    assert.equal(health.reading.bmi, 24.69); // 80 kg at 180 cm
+    // No type-6 value was sent: body fat is calculated from fat mass and weight.
+    assert.equal(health.reading.fat_ratio_pct, 25);
+    assert.equal("weight_kg" in health.reading, false);
+    for (const metric of ["bmi", "fat_free_mass_kg", "fat_ratio_pct"])
+      assert.equal(
+        (
+          await h.api(
+            `/api/users/17/health-sync/ack?reading_id=${saved[0].id}&metric=${metric}`,
+            "POST",
+          )
+        ).status,
+        200,
+      );
+    health = (await (
+      await h.api(
+        `/api/users/17/health-sync/next?metrics=${ALL_METRICS}`,
+      )
     ).json()) as any;
     assert.equal(health.reading, null);
     const html = await (await h.web("/")).text();
@@ -819,7 +853,7 @@ test("WBS13 authenticates, receives its local roster every session and stores mi
             .prepare("SELECT COUNT(*) AS n FROM health_sync_receipts")
             .first<any>()
         ).n,
-        1,
+        4,
       );
     } finally {
       restored.close();
@@ -929,4 +963,550 @@ test("vascular age 0 is no reading, other zero values stay", () => {
   assert.equal(hasValue({ type: 155, value: 0 }), false);
   assert.equal(hasValue({ type: 155, value: 30 }), true);
   assert.equal(hasValue({ type: 170, value: 0 }), true);
+});
+
+test("health sync offers weight, body fat and fat-free mass and acknowledges each metric separately", async () => {
+  const h = await harness();
+  try {
+    const session = ((await (await h.open()).json()) as any).body.sessionid;
+    const now = Math.floor(Date.now() / 1000) - 600;
+    const store = async (meastime: number, measures: object[]) =>
+      assert.equal(
+        (
+          await h.post("/measure", {
+            sessionid: session,
+            action: "batchstore",
+            macaddress: MAC,
+            userid: "17",
+            devtype: "1",
+            category: "1",
+            attribstatus: "0",
+            measuregrps: JSON.stringify({
+              measuregrps: [{ meastime, measures }],
+            }),
+          })
+        ).status,
+        200,
+      );
+    // Reading 1: body composition without a weight; reading 2: all three.
+    await store(now, [
+      { type: 6, value: 2100, unit: -2 },
+      { type: 5, value: 6200, unit: -2 },
+    ]);
+    await store(now + 1, [
+      { type: 1, value: 80000, unit: -3 },
+      { type: 6, value: 1948, unit: -2 },
+      { type: 5, value: 6440, unit: -2 },
+    ]);
+    const next = async () =>
+      ((await (await h.api(
+        `/api/users/ALX/health-sync/next?metrics=${ALL_METRICS}`,
+      )).json()) as any)
+        .reading;
+    const ack = (id: number, metric?: string) =>
+      h.api(
+        `/api/users/17/health-sync/ack?reading_id=${id}${metric ? `&metric=${metric}` : ""}`,
+        "POST",
+      );
+    // Pending weights come before body composition of an older reading.
+    const full = await next();
+    assert.deepEqual(
+      { ...full, date: undefined, scale: undefined },
+      {
+        id: 2,
+        scale: undefined,
+        date: undefined,
+        time_quality: "trusted",
+        weight_kg: 80,
+        bmi: 24.69,
+        fat_ratio_pct: 19.48,
+        fat_free_mass_kg: 64.4,
+      },
+    );
+    // Without a metric the acknowledgement covers weight only.
+    const weightAck = await ack(2);
+    assert.equal(weightAck.status, 200);
+    assert.deepEqual(await weightAck.json(), {
+      ok: true,
+      reading_id: 2,
+      metric: "weight_kg",
+    });
+    // Nothing pending with a weight, so the oldest body-composition reading follows.
+    let reading = await next();
+    assert.equal(reading.id, 1);
+    assert.equal("weight_kg" in reading, false);
+    assert.equal(reading.fat_ratio_pct, 21);
+    assert.equal(reading.fat_free_mass_kg, 62);
+    assert.equal((await ack(1, "fat_ratio_pct")).status, 200);
+    assert.equal((await ack(1, "fat_ratio_pct")).status, 200);
+    reading = await next();
+    assert.equal(reading.id, 1);
+    assert.equal("fat_ratio_pct" in reading, false);
+    assert.equal(reading.fat_free_mass_kg, 62);
+    assert.equal((await ack(1, "fat_free_mass_kg")).status, 200);
+    reading = await next();
+    assert.equal(reading.id, 2);
+    assert.deepEqual(
+      [
+        reading.bmi,
+        reading.fat_ratio_pct,
+        reading.fat_free_mass_kg,
+        reading.weight_kg,
+      ],
+      [24.69, 19.48, 64.4, undefined],
+    );
+    assert.equal((await ack(2, "bmi")).status, 200);
+    assert.equal((await ack(2, "fat_ratio_pct")).status, 200);
+    assert.equal((await ack(2, "fat_free_mass_kg")).status, 200);
+    assert.equal(await next(), null);
+    assert.equal(
+      (
+        await h.db
+          .prepare("SELECT COUNT(*) AS n FROM health_sync_receipts")
+          .first<any>()
+      ).n,
+      6,
+    );
+    const invalid = await ack(2, "muscle_mass_kg");
+    assert.equal(invalid.status, 400);
+    assert.deepEqual(await invalid.json(), { error: "invalid metric" });
+    // Reading 1 has no weight; reading 99 does not exist.
+    for (const [id, metric] of [
+      [1, "weight_kg"],
+      [1, "bmi"],
+      [99, "fat_ratio_pct"],
+    ] as const) {
+      const missing = await ack(id, metric);
+      assert.equal(missing.status, 404);
+      assert.deepEqual(await missing.json(), { error: "Unknown reading" });
+    }
+    const listed = (await (
+      await h.api("/api/users/17/readings")
+    ).json()) as any;
+    assert.equal(listed.readings.length, 2);
+    const byId = Object.fromEntries(listed.readings.map((r: any) => [r.id, r]));
+    assert.deepEqual(Object.keys(byId[2].health_sync_acknowledged).sort(), [
+      "bmi",
+      "fat_free_mass_kg",
+      "fat_ratio_pct",
+      "weight_kg",
+    ]);
+    assert.match(
+      byId[2].health_sync_acknowledged.fat_ratio_pct,
+      /^\d{4}-\d\d-\d\dT.*Z$/,
+    );
+    assert.deepEqual(Object.keys(byId[1].health_sync_acknowledged).sort(), [
+      "fat_free_mass_kg",
+      "fat_ratio_pct",
+    ]);
+    // A reading with three receipts is still one row on the pages.
+    const page = await (await h.web("/users/17/readings")).text();
+    assert.equal(page.match(/<tr>/g)?.length, 2);
+    assert.match(page, /BMI: <span class="badge">Acknowledged/);
+    assert.match(page, /Body Fat: <span class="badge">Acknowledged/);
+    assert.match(page, /Fat-Free Mass: <span class="badge">Acknowledged/);
+    const all = await (await h.web("/readings")).text();
+    assert.equal(all.match(/data-reading-id=/g)?.length, 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("health sync calculates body fat and fat-free mass from fat mass and weight when the scale sends none", async () => {
+  const h = await harness();
+  try {
+    const session = ((await (await h.open()).json()) as any).body.sessionid;
+    const now = Math.floor(Date.now() / 1000) - 600;
+    const store = async (meastime: number, measures: object[]) =>
+      assert.equal(
+        (
+          await h.post("/measure", {
+            sessionid: session,
+            action: "batchstore",
+            macaddress: MAC,
+            userid: "17",
+            devtype: "1",
+            category: "1",
+            attribstatus: "0",
+            measuregrps: JSON.stringify({
+              measuregrps: [{ meastime, measures }],
+            }),
+          })
+        ).status,
+        200,
+      );
+    // BMI uses the profile height.
+    await h.db.prepare("UPDATE users SET height_cm=160 WHERE id=17").run();
+    // 1: a Body+ (WBS05) sends fat mass only. 2: measured body fat and
+    // fat-free mass beside a fat mass. 3: measured body fat, no fat-free mass.
+    // 4: fat mass without a weight.
+    await store(now, [
+      { type: 1, value: 90509, unit: -3 },
+      { type: 8, value: 2056, unit: -2 },
+      { type: 16, value: 1, unit: 0 },
+      { type: 76, value: 4000, unit: -2 },
+      { type: 77, value: 5000, unit: -2 },
+      { type: 88, value: 300, unit: -2 },
+    ]);
+    const next = async () =>
+      ((await (await h.api(
+        `/api/users/ALX/health-sync/next?metrics=${ALL_METRICS}`,
+      )).json()) as any)
+        .reading;
+    const ack = (id: number, metric?: string) =>
+      h.api(
+        `/api/users/17/health-sync/ack?reading_id=${id}${metric ? `&metric=${metric}` : ""}`,
+        "POST",
+      );
+    const strip = (r: any) => ({ ...r, date: undefined, scale: undefined });
+    assert.deepEqual(strip(await next()), {
+      id: 1,
+      scale: undefined,
+      date: undefined,
+      time_quality: "trusted",
+      weight_kg: 90.509,
+      bmi: 35.36,
+      fat_ratio_pct: 22.72,
+      fat_free_mass_kg: 69.95,
+    });
+    assert.equal((await ack(1)).status, 200);
+    assert.deepEqual(strip(await next()), {
+      id: 1,
+      scale: undefined,
+      date: undefined,
+      time_quality: "trusted",
+      bmi: 35.36,
+      fat_ratio_pct: 22.72,
+      fat_free_mass_kg: 69.95,
+    });
+    assert.equal((await ack(1, "bmi")).status, 200);
+    assert.deepEqual(strip(await next()), {
+      id: 1,
+      scale: undefined,
+      date: undefined,
+      time_quality: "trusted",
+      fat_ratio_pct: 22.72,
+      fat_free_mass_kg: 69.95,
+    });
+    assert.equal((await ack(1, "fat_ratio_pct")).status, 200);
+    assert.deepEqual(strip(await next()), {
+      id: 1,
+      scale: undefined,
+      date: undefined,
+      time_quality: "trusted",
+      fat_free_mass_kg: 69.95,
+    });
+    assert.equal((await ack(1, "fat_free_mass_kg")).status, 200);
+    // Weights are offered first, so the other readings arrive afterwards.
+    await store(now + 1, [
+      { type: 1, value: 80000, unit: -3 },
+      { type: 8, value: 1000, unit: -2 },
+      { type: 6, value: 1948, unit: -2 },
+      { type: 5, value: 6440, unit: -2 },
+    ]);
+    await store(now + 2, [
+      { type: 1, value: 80000, unit: -3 },
+      { type: 8, value: 1600, unit: -2 },
+      { type: 6, value: 2000, unit: -2 },
+    ]);
+    await store(now + 3, [{ type: 8, value: 1000, unit: -2 }]);
+    // Reading 2 sends its own body fat and fat-free mass: not calculated.
+    assert.deepEqual(strip(await next()), {
+      id: 2,
+      scale: undefined,
+      date: undefined,
+      time_quality: "trusted",
+      weight_kg: 80,
+      bmi: 31.25,
+      fat_ratio_pct: 19.48,
+      fat_free_mass_kg: 64.4,
+    });
+    for (const metric of [
+      undefined,
+      "bmi",
+      "fat_ratio_pct",
+      "fat_free_mass_kg",
+    ])
+      assert.equal((await ack(2, metric)).status, 200);
+    // Reading 3 sends body fat only: fat-free mass is weight minus fat mass.
+    assert.deepEqual(strip(await next()), {
+      id: 3,
+      scale: undefined,
+      date: undefined,
+      time_quality: "trusted",
+      weight_kg: 80,
+      bmi: 31.25,
+      fat_ratio_pct: 20,
+      fat_free_mass_kg: 64,
+    });
+    for (const metric of [
+      undefined,
+      "bmi",
+      "fat_ratio_pct",
+      "fat_free_mass_kg",
+    ])
+      assert.equal((await ack(3, metric)).status, 200);
+    // Reading 4 has fat mass but no weight: nothing to calculate from.
+    assert.equal(await next(), null);
+    for (const metric of [
+      "fat_ratio_pct",
+      "fat_free_mass_kg",
+      "weight_kg",
+      "bmi",
+    ]) {
+      const missing = await ack(4, metric);
+      assert.equal(missing.status, 404);
+      assert.deepEqual(await missing.json(), { error: "Unknown reading" });
+    }
+    // Calculated values are not stored and not part of the readings API.
+    const listed = (await (
+      await h.api("/api/users/17/readings")
+    ).json()) as any;
+    const byId = Object.fromEntries(listed.readings.map((r: any) => [r.id, r]));
+    assert.equal(byId[1].metrics.fat_mass_kg, 20.56);
+    assert.equal("fat_ratio_pct" in byId[1].metrics, false);
+    assert.equal("fat_free_mass_kg" in byId[1].metrics, false);
+    assert.equal("bmi" in byId[1].metrics, false);
+    assert.equal(byId[1].measures.length, 6);
+    assert.equal("fat_free_mass_kg" in byId[3].metrics, false);
+    // The web column shows the calculated metrics of the Body+ reading.
+    const page = await (await h.web("/users/17/readings")).text();
+    assert.match(page, /Body Fat: <span class="badge">Acknowledged/);
+    assert.match(page, /BMI: <span class="badge">Acknowledged/);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("health sync offers BMI from the current profile height with its own receipt", async () => {
+  const h = await harness();
+  try {
+    const session = ((await (await h.open()).json()) as any).body.sessionid;
+    const now = Math.floor(Date.now() / 1000) - 600;
+    const store = async (meastime: number, measures: object[]) =>
+      assert.equal(
+        (
+          await h.post("/measure", {
+            sessionid: session,
+            action: "batchstore",
+            macaddress: MAC,
+            userid: "17",
+            devtype: "1",
+            category: "1",
+            attribstatus: "0",
+            measuregrps: JSON.stringify({
+              measuregrps: [{ meastime, measures }],
+            }),
+          })
+        ).status,
+        200,
+      );
+    const next = async () =>
+      ((await (await h.api(
+        `/api/users/ALX/health-sync/next?metrics=${ALL_METRICS}`,
+      )).json()) as any)
+        .reading;
+    const ack = (id: number, metric?: string) =>
+      h.api(
+        `/api/users/17/health-sync/ack?reading_id=${id}${metric ? `&metric=${metric}` : ""}`,
+        "POST",
+      );
+    // 1: weight only. 2: body composition without a weight.
+    await store(now, [{ type: 1, value: 72000, unit: -3 }]);
+    await store(now + 1, [
+      { type: 6, value: 2100, unit: -2 },
+      { type: 5, value: 6200, unit: -2 },
+    ]);
+    assert.equal((await ack(1)).status, 200);
+    // The weight is synced, so only BMI is left (found in phase 2).
+    let reading = await next();
+    assert.equal(reading.id, 1);
+    assert.deepEqual(
+      [reading.weight_kg, reading.bmi, reading.fat_ratio_pct],
+      [undefined, 22.22, undefined],
+    );
+    // A new profile height changes the value of a reading not acknowledged yet.
+    await h.db.prepare("UPDATE users SET height_cm=160 WHERE id=17").run();
+    reading = await next();
+    assert.equal(reading.bmi, 28.12);
+    const page = await (await h.web("/users/17/readings")).text();
+    assert.match(page, /BMI: <span class="muted">Not Acknowledged/);
+    assert.equal((await ack(1, "bmi")).status, 200);
+    // Reading 2 has no weight: no BMI to offer or acknowledge.
+    reading = await next();
+    assert.equal(reading.id, 2);
+    assert.equal("bmi" in reading, false);
+    const missing = await ack(2, "bmi");
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { error: "Unknown reading" });
+    // The readings API metrics stay received values only.
+    const listed = (await (
+      await h.api("/api/users/17/readings")
+    ).json()) as any;
+    for (const r of listed.readings) assert.equal("bmi" in r.metrics, false);
+    assert.equal(
+      listed.available_metrics.some((m: any) => m.key === "bmi"),
+      false,
+    );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("health sync next offers only the requested metrics, weight by default", async () => {
+  const h = await harness();
+  try {
+    const session = ((await (await h.open()).json()) as any).body.sessionid;
+    const now = Math.floor(Date.now() / 1000) - 600;
+    const store = async (meastime: number, measures: object[]) =>
+      assert.equal(
+        (
+          await h.post("/measure", {
+            sessionid: session,
+            action: "batchstore",
+            macaddress: MAC,
+            userid: "17",
+            devtype: "1",
+            category: "1",
+            attribstatus: "0",
+            measuregrps: JSON.stringify({
+              measuregrps: [{ meastime, measures }],
+            }),
+          })
+        ).status,
+        200,
+      );
+    const next = async (query = "") =>
+      ((await (await h.api(`/api/users/ALX/health-sync/next${query}`)).json()) as any)
+        .reading;
+    const ack = (id: number, metric?: string) =>
+      h.api(
+        `/api/users/17/health-sync/ack?reading_id=${id}${metric ? `&metric=${metric}` : ""}`,
+        "POST",
+      );
+    // Reading 1: body composition without a weight; reading 2: all of it.
+    await store(now, [
+      { type: 6, value: 2100, unit: -2 },
+      { type: 5, value: 6200, unit: -2 },
+    ]);
+    // Only body metrics are pending: the default never offers reading 1.
+    assert.equal(await next(), null);
+    assert.equal(await next("?metrics=weight_kg"), null);
+    await store(now + 1, [
+      { type: 1, value: 80000, unit: -3 },
+      { type: 6, value: 1948, unit: -2 },
+      { type: 5, value: 6440, unit: -2 },
+    ]);
+    // Without the parameter: the weight only, with the original fields.
+    assert.deepEqual(
+      { ...(await next()), date: undefined, scale: undefined },
+      {
+        id: 2,
+        scale: undefined,
+        weight_kg: 80,
+        date: undefined,
+        time_quality: "trusted",
+      },
+    );
+    // The order of the list and duplicates do not matter.
+    const requested = await next("?metrics=fat_free_mass_kg,weight_kg,weight_kg,bmi");
+    assert.deepEqual(
+      { ...requested, date: undefined, scale: undefined },
+      {
+        id: 2,
+        scale: undefined,
+        weight_kg: 80,
+        bmi: 24.69,
+        fat_free_mass_kg: 64.4,
+        date: undefined,
+        time_quality: "trusted",
+      },
+    );
+    // Without the weight, a reading with a pending weight is still offered for the rest.
+    let reading = await next("?metrics=bmi");
+    assert.equal(reading.id, 2);
+    assert.deepEqual(
+      [reading.weight_kg, reading.bmi, reading.fat_ratio_pct],
+      [undefined, 24.69, undefined],
+    );
+    reading = await next("?metrics=fat_ratio_pct");
+    assert.equal(reading.id, 1);
+    assert.deepEqual(
+      [reading.weight_kg, reading.fat_ratio_pct, reading.fat_free_mass_kg],
+      [undefined, 21, undefined],
+    );
+    // The weight is acknowledged: the default is empty, body metrics remain.
+    assert.equal((await ack(2)).status, 200);
+    assert.equal(await next(), null);
+    assert.equal(await next("?metrics=weight_kg,fat_free_mass_kg").then((r) => r.id), 1);
+    assert.equal((await ack(1, "fat_ratio_pct")).status, 200);
+    assert.equal((await ack(1, "fat_free_mass_kg")).status, 200);
+    assert.equal((await ack(2, "fat_free_mass_kg")).status, 200);
+    reading = await next("?metrics=fat_ratio_pct,fat_free_mass_kg");
+    assert.equal(reading.id, 2);
+    assert.deepEqual(
+      [reading.fat_ratio_pct, reading.fat_free_mass_kg],
+      [19.48, undefined],
+    );
+    for (const query of ["?metrics=", "?metrics=weight_kg,", "?metrics=muscle_mass_kg", "?metrics=weight_kg,fat_mass_kg"]) {
+      const invalid = await h.api(`/api/users/ALX/health-sync/next${query}`);
+      assert.equal(invalid.status, 400);
+      assert.deepEqual(await invalid.json(), { error: "invalid metrics" });
+    }
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("readings API returns the weight receipt time and every metric receipt", async () => {
+  const h = await harness();
+  try {
+    const session = ((await (await h.open()).json()) as any).body.sessionid;
+    await h.post("/measure", {
+      sessionid: session,
+      action: "batchstore",
+      macaddress: MAC,
+      userid: "17",
+      devtype: "1",
+      category: "1",
+      attribstatus: "0",
+      measuregrps: JSON.stringify({
+        measuregrps: [
+          {
+            meastime: Math.floor(Date.now() / 1000) - 600,
+            measures: [{ type: 1, value: 80000, unit: -3 }],
+          },
+        ],
+      }),
+    });
+    const read = async () =>
+      ((await (await h.api("/api/users/17/readings")).json()) as any)
+        .readings[0];
+    let reading = await read();
+    assert.equal(reading.health_sync_acknowledged_at, null);
+    assert.deepEqual(reading.health_sync_acknowledged, {});
+    // A BMI receipt alone leaves the weight not acknowledged.
+    await h.api("/api/users/17/health-sync/ack?reading_id=1&metric=bmi", "POST");
+    reading = await read();
+    assert.equal(reading.health_sync_acknowledged_at, null);
+    assert.deepEqual(Object.keys(reading.health_sync_acknowledged), ["bmi"]);
+    await h.api("/api/users/17/health-sync/ack?reading_id=1", "POST");
+    reading = await read();
+    assert.match(reading.health_sync_acknowledged_at, /^\d{4}-\d\d-\d\dT.*Z$/);
+    assert.equal(
+      reading.health_sync_acknowledged_at,
+      reading.health_sync_acknowledged.weight_kg,
+    );
+    assert.deepEqual(Object.keys(reading.health_sync_acknowledged).sort(), [
+      "bmi",
+      "weight_kg",
+    ]);
+    const weights = (await (await h.api("/api/users/17/weights")).json()) as any;
+    assert.equal(
+      weights.readings[0].health_sync_acknowledged_at,
+      reading.health_sync_acknowledged_at,
+    );
+  } finally {
+    h.cleanup();
+  }
 });

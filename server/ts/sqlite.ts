@@ -141,6 +141,21 @@ export class LocalSqlite {
         ),
       );
     }
+    // 0004 and 0008 only ever create the weight-only shape; 0014 follows them.
+    if (
+      !(
+        this.database
+          .prepare("PRAGMA table_info(health_sync_receipts)")
+          .all() as Array<{ name: string }>
+      ).some((c) => c.name === "metric")
+    ) {
+      this.database.exec(
+        readFileSync(
+          join(ROOT, "server/migrations/0014_health_sync_metrics.sql"),
+          "utf8",
+        ),
+      );
+    }
     this.database.exec(
       readFileSync(
         join(ROOT, "server/migrations/0010_wbs02_model_code.sql"),

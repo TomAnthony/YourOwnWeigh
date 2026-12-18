@@ -69,15 +69,47 @@ def http_headers(auth: dict) -> dict:
     ]}, "WFSerializationType": "WFDictionaryFieldValue"}
 
 
+METRICS = [
+    # (server key, Health type, unit, variable name). Body fat stays in "%": the
+    # "count" unit would log 2000 % for 20 %.
+    ("weight_kg", "Weight", "kg", "Weight kg"),
+    ("bmi", "Body Mass Index", "count", "BMI"),
+    ("fat_ratio_pct", "Body Fat Percentage", "%", "Body Fat %"),
+    ("fat_free_mass_kg", "Lean Body Mass", "kg", "Lean Body Mass kg"),
+]
+
+
+def metric_block(actions: list[dict], reading: str, key: str, sample_type: str, unit: str,
+                 name: str, date_value: str, ack_base: list[str | dict], auth: dict) -> str:
+    """Append: get the key, and if present log it to Health and acknowledge it."""
+    value_action, value = dictionary_value(key, reading, "Reading", name)
+    actions.append(value_action)
+    group = uid()
+    actions.append(action("conditional", GroupingIdentifier=group, WFControlFlowMode=0,
+                          WFCondition=100, WFInput={"Type": "Variable", "Variable":
+                                                    attachment(output(value, name))}))
+    # The quantity must remain a direct action-output reference; a token string
+    # writes 0. Shortcuts reads the sample date only as a text token.
+    actions.append(action("health.quantity.log", UUID=uid(), WFQuantitySampleType=sample_type,
+                          WFQuantitySampleQuantity={"Value": {
+                              "Magnitude": output(value, name), "Unit": unit},
+                              "WFSerializationType": "WFQuantityFieldValue"},
+                          WFQuantitySampleDate=token_string([output(date_value, "Date")])))
+    actions.append(action("downloadurl", UUID=uid(), WFURL=token_string(ack_base + [f"&metric={key}"]),
+                          WFHTTPMethod="POST", WFHTTPHeaders=http_headers(auth)))
+    actions.append(action("conditional", GroupingIdentifier=group, WFControlFlowMode=2))
+    return output(value, name)
+
+
 def main() -> None:
     actions: list[dict] = []
     actions.append(action("comment", WFCommentActionText=(
         "Before the first run, edit the three Text actions below. Include https:// in the server URL. "
         "The password stays in this Shortcut and syncs through your Apple Account. "
         "Install a separate copy for each person's own Apple Health account. "
-        "Readings received since 2026-01-01 are eligible for import.")))
+        "Readings received since 2026-01-01 are eligible for import. Weight, BMI, body fat % and lean body mass are written when the reading has them.")))
     actions.append(action("comment", WFCommentActionText=(
-        "On each run, up to 100 readings are logged oldest first. The server marks each one imported "
+        "On each run, up to 100 readings are logged oldest first. The server marks each value imported "
         "only after the Health action finishes. If the request fails, check the server URL, "
         "Readings API password, and numeric user ID or three-letter display name.")))
 
@@ -99,7 +131,8 @@ def main() -> None:
     actions.append(action("repeat.count", GroupingIdentifier=repeat_group,
                           WFControlFlowMode=0, WFRepeatCount=100))
     endpoint = token_string([output(host, "Server URL"), "/api/users/", output(user, "User ID or Short Name"),
-                             "/health-sync/next?since=2026-01-01"])
+                             "/health-sync/next?since=2026-01-01"
+                             "&metrics=weight_kg,bmi,fat_ratio_pct,fat_free_mass_kg"])
     next_request = uid()
     actions.append(action("downloadurl", UUID=next_request, CustomOutputName="Next Reading Response",
                           WFURL=endpoint, WFHTTPMethod="GET", WFHTTPHeaders=http_headers(auth)))
@@ -133,43 +166,38 @@ def main() -> None:
     actions.append(action("conditional", GroupingIdentifier=condition_group, WFControlFlowMode=0,
                           WFCondition=100, WFInput={"Type": "Variable", "Variable":
                           attachment(output(reading, "Reading"))}))
-    weight_action, weight = dictionary_value("weight_kg", reading, "Reading", "Weight kg")
     date_action, date_text = dictionary_value("date", reading, "Reading", "Reading Date")
     id_action, reading_id = dictionary_value("id", reading, "Reading", "Reading ID")
-    actions.extend([weight_action, date_action, id_action])
-
-    # Never acknowledge a missing weight. The Health quantity below must remain
-    # a direct action-output reference; a token string writes 0 kg.
-    weight_present_group = uid()
-    actions.append(action("conditional", GroupingIdentifier=weight_present_group,
-                          WFControlFlowMode=0, WFCondition=100,
-                          WFInput={"Type": "Variable", "Variable":
-                                   attachment(output(weight, "Weight kg"))}))
-
+    actions.extend([date_action, id_action])
     date_value = uid()
     actions.append(action("date", UUID=date_value, WFDateActionMode="Specified Date",
                           WFDateActionDate=token_string([output(date_text, "Reading Date")])))
-    actions.append(action("health.quantity.log", UUID=uid(), WFQuantitySampleType="Weight",
-                          WFQuantitySampleQuantity={"Value": {
-                              "Magnitude": output(weight, "Weight kg"), "Unit": "kg"},
-                              "WFSerializationType": "WFQuantityFieldValue"},
-                          WFQuantitySampleDate=attachment(output(date_value, "Date"))))
 
-    ack_url = token_string([output(host, "Server URL"), "/api/users/", output(user, "User ID or Short Name"),
-                            "/health-sync/ack?reading_id=", output(reading_id, "Reading ID")])
-    actions.append(action("downloadurl", UUID=uid(), WFURL=ack_url, WFHTTPMethod="POST",
-                          WFHTTPHeaders=http_headers(auth)))
-    actions.append(action("conditional", GroupingIdentifier=weight_present_group,
-                          WFControlFlowMode=1))
+    ack_base = [output(host, "Server URL"), "/api/users/", output(user, "User ID or Short Name"),
+                "/health-sync/ack?reading_id=", output(reading_id, "Reading ID")]
+    values = []
+    for key, sample_type, unit, name in METRICS:
+        values.append(metric_block(actions, reading, key, sample_type, unit, name,
+                                   date_value, ack_base, auth))
+
+    # Guard against an endless loop: a reading with none of the metrics above is
+    # never acknowledged, so the next run would fetch it again. The four values
+    # are joined into one text, which is empty when every key was missing.
+    combined_action, combined = text_action(token_string(values), "Imported Values")
+    actions.append(combined_action)
+    nothing_group = uid()
+    actions.append(action("conditional", GroupingIdentifier=nothing_group, WFControlFlowMode=0,
+                          WFCondition=101, WFInput={"Type": "Variable", "Variable":
+                          attachment(output(combined, "Imported Values"))}))
     actions.append(action("alert",
-                          WFAlertActionTitle=token_string(["Invalid Weight"]),
+                          WFAlertActionTitle=token_string(["Nothing to import"]),
                           WFAlertActionMessage=token_string([
-                              "The server returned no weight. Nothing was written "
-                              "to Apple Health or acknowledged. Please check this reading on the server."]),
+                              "Reading ", output(reading_id, "Reading ID"),
+                              " has no value this Shortcut can write. Nothing was written "
+                              "to Apple Health or acknowledged."]),
                           WFAlertActionCancelButtonShown=False))
     actions.append(action("exit"))
-    actions.append(action("conditional", GroupingIdentifier=weight_present_group,
-                          WFControlFlowMode=2))
+    actions.append(action("conditional", GroupingIdentifier=nothing_group, WFControlFlowMode=2))
     actions.append(action("conditional", GroupingIdentifier=condition_group, WFControlFlowMode=1))
     actions.append(action("exit"))
     actions.append(action("conditional", GroupingIdentifier=condition_group, WFControlFlowMode=2))

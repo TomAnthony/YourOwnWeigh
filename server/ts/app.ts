@@ -1,5 +1,9 @@
 /** One HTTP application for Cloudflare Workers and the local Node listener. */
 import {
+  HEALTH_SYNC_BODY_TYPES,
+  HEALTH_SYNC_METRICS,
+  healthSyncValues,
+  isHealthSyncMetric,
   metricValue,
   namedMetrics,
   readingHasMetricSql,
@@ -186,6 +190,18 @@ async function run(
     .prepare(sql)
     .bind(...args)
     .run();
+}
+/** Per-metric Health receipts of a reading `r` as a JSON object (metric -> synced_at),
+ * as a subquery so a reading with several receipts stays one row. */
+const HEALTH_SYNC_RECEIPTS_SQL =
+  "(SELECT json_group_object(h.metric,h.synced_at) FROM health_sync_receipts h WHERE h.user_id=r.user_id AND h.reading_id=r.id) AS health_sync_receipts, (SELECT u.height_cm FROM users u WHERE u.id=r.user_id) AS user_height_cm";
+/** ISO time of each Health receipt (metric -> time) of a reading row. */
+function healthSyncReceiptTimes(r: Row): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(parseJson(r.health_sync_receipts) ?? {}).map(
+      ([metric, at]) => [metric, new Date(Number(at) * 1000).toISOString()],
+    ),
+  );
 }
 async function scaleCount(db: D1Database): Promise<number> {
   return (
@@ -1089,9 +1105,8 @@ async function readingsApi(
     "(CASE WHEN r.time_quality='trusted' THEN r.meastime ELSE r.first_received_at END)";
   const matches = await rows(
     db,
-    `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
+    `SELECT r.*,s.label AS scale_label,${HEALTH_SYNC_RECEIPTS_SQL}
     FROM readings r JOIN scales s ON s.id=r.scale_id
-    LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
     WHERE r.user_id=? ${includeMetrics ? "" : "AND r.weight_value IS NOT NULL"} AND ${ordering}<?
     AND ${ordering}>=? AND (${ordering}<? OR (${ordering}=? AND r.id<?))
     ORDER BY ${readingOrder} LIMIT ?`,
@@ -1104,6 +1119,7 @@ async function readingsApi(
     limit + (includeMetrics ? 1 : 0),
   );
   const page = matches.slice(0, limit);
+  const receiptTimes = page.map(healthSyncReceiptTimes);
   const last = page.at(-1);
   return json({
     user,
@@ -1116,7 +1132,7 @@ async function readingsApi(
               : null,
         }
       : {}),
-    readings: page.map((r) => ({
+    readings: page.map((r, i) => ({
       id: r.id,
       scale: r.scale_label,
       meastime: r.meastime,
@@ -1145,9 +1161,8 @@ async function readingsApi(
       unit: r.weight_unit,
       attribution: r.attribution,
       candidate_ids: parseJson(r.candidate_ids),
-      health_sync_acknowledged_at: r.health_sync_acknowledged_at
-        ? new Date(Number(r.health_sync_acknowledged_at) * 1000).toISOString()
-        : null,
+      health_sync_acknowledged_at: receiptTimes[i].weight_kg ?? null,
+      health_sync_acknowledged: receiptTimes[i],
     })),
   });
 }
@@ -1163,25 +1178,40 @@ async function healthSyncApi(
   const user = await resolveApiUser(db, userRef);
   if (user instanceof Response) return user;
   const userId = user.id;
+  const heightCm = (
+    await one<{ height_cm: number }>(
+      db,
+      "SELECT height_cm FROM users WHERE id=?",
+      userId,
+    )
+  )?.height_cm;
   if (operation === "ack") {
     const readingId = Number(url.searchParams.get("reading_id"));
     if (!Number.isSafeInteger(readingId) || readingId < 1)
       return json({ error: "invalid reading_id" }, 400);
-    const reading = await one<{ id: number }>(
+    const metric = url.searchParams.get("metric") ?? "weight_kg";
+    if (!isHealthSyncMetric(metric))
+      return json({ error: "invalid metric" }, 400);
+    const reading = await one<Row>(
       db,
-      "SELECT id FROM readings WHERE id=? AND user_id=? AND weight_value IS NOT NULL",
+      "SELECT * FROM readings WHERE id=? AND user_id=?",
       readingId,
       userId,
     );
-    if (!reading) return json({ error: "Unknown reading" }, 404);
+    if (
+      !reading ||
+      healthSyncValues(reading, heightCm)[metric] === undefined
+    )
+      return json({ error: "Unknown reading" }, 404);
     await run(
       db,
-      "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,synced_at) VALUES(?,?,?)",
+      "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,metric,synced_at) VALUES(?,?,?,?)",
       userId,
       readingId,
+      metric,
       now(),
     );
-    return json({ ok: true, reading_id: readingId });
+    return json({ ok: true, reading_id: readingId, metric });
   }
   const since = url.searchParams.get("since") ?? "1970-01-01";
   const sinceDate = new Date(`${since}T00:00:00Z`);
@@ -1191,27 +1221,113 @@ async function healthSyncApi(
     sinceDate.toISOString().slice(0, 10) !== since
   )
     return json({ error: "invalid since date" }, 400);
-  const row = await one<Row>(
-    db,
-    `SELECT r.*,s.label AS scale_label FROM readings r JOIN scales s ON s.id=r.scale_id
-    LEFT JOIN health_sync_receipts h ON h.user_id=? AND h.reading_id=r.id
-    WHERE r.user_id=? AND r.weight_value IS NOT NULL AND h.reading_id IS NULL AND r.first_received_at>=? ORDER BY r.id ASC LIMIT 1`,
-    userId,
-    userId,
-    Math.floor(sinceDate.valueOf() / 1000),
+  const sinceSeconds = Math.floor(sinceDate.valueOf() / 1000);
+  // Metrics to offer: weight alone unless the client opts into more.
+  const requested = new Set<string>();
+  for (const metric of (url.searchParams.get("metrics") ?? "weight_kg").split(
+    ",",
+  ))
+    if (isHealthSyncMetric(metric)) requested.add(metric);
+    else return json({ error: "invalid metrics" }, 400);
+  const bodyMetrics = HEALTH_SYNC_METRICS.map((m) => m.key).filter(
+    (key) => key !== "weight_kg" && requested.has(key),
   );
+  const receiptsOf = async (ids: number[]) => {
+    const found = new Map<number, Set<string>>();
+    if (!ids.length) return found;
+    for (const r of await rows<{ reading_id: number; metric: string }>(
+      db,
+      `SELECT reading_id,metric FROM health_sync_receipts WHERE user_id=? AND reading_id IN (${ids.map(() => "?").join(",")})`,
+      userId,
+      ...ids,
+    ))
+      found.set(
+        r.reading_id,
+        (found.get(r.reading_id) ?? new Set()).add(r.metric),
+      );
+    return found;
+  };
+  // Pending requested metrics of a reading, in offer order.
+  const pendingOf = (row: Row, receipts: Set<string> | undefined) => {
+    const values = healthSyncValues(row, heightCm);
+    return HEALTH_SYNC_METRICS.flatMap(({ key }) =>
+      requested.has(key) && values[key] !== undefined && !receipts?.has(key)
+        ? [[key, values[key]] as const]
+        : [],
+    );
+  };
+  // Phase 1: the oldest reading whose weight is not acknowledged yet.
+  let row = requested.has("weight_kg")
+    ? await one<Row>(
+        db,
+        `SELECT r.*,s.label AS scale_label FROM readings r JOIN scales s ON s.id=r.scale_id
+    WHERE r.user_id=? AND r.weight_value IS NOT NULL AND r.first_received_at>=?
+    AND NOT EXISTS (SELECT 1 FROM health_sync_receipts h WHERE h.user_id=r.user_id AND h.reading_id=r.id AND h.metric='weight_kg')
+    ORDER BY r.id ASC LIMIT 1`,
+        userId,
+        sinceSeconds,
+      )
+    : null;
+  let pending: Array<readonly [string, number]> = [];
+  if (row) pending = pendingOf(row, (await receiptsOf([row.id])).get(row.id));
+  else if (bodyMetrics.length) {
+    // Phase 2: the oldest reading with a requested BMI or body composition
+    // metric still to acknowledge. Batches in id order keep memory bounded
+    // and the SQL plain for D1 (which allows few bound parameters per
+    // statement). SQL skips readings whose receipts are complete; values are
+    // confirmed in code.
+    const noReceipt = (metric: string) =>
+      `NOT EXISTS (SELECT 1 FROM health_sync_receipts h WHERE h.user_id=r.user_id AND h.reading_id=r.id AND h.metric='${metric}')`;
+    const bodyKeys = bodyMetrics.filter((key) => key !== "bmi");
+    const bodyTypes = bodyKeys.length ? HEALTH_SYNC_BODY_TYPES : [];
+    const clauses = [
+      ...(bodyMetrics.includes("bmi")
+        ? [`(r.weight_value IS NOT NULL AND ${noReceipt("bmi")})`]
+        : []),
+      ...(bodyKeys.length
+        ? [
+            `(EXISTS (SELECT 1 FROM json_each(r.measures_json) m WHERE json_extract(m.value,'$.type') IN (${bodyTypes.map(() => "?").join(",")}))
+            AND (${bodyKeys.map(noReceipt).join(" OR ")}))`,
+          ]
+        : []),
+    ];
+    let cursor = 0;
+    while (!row) {
+      const batch = await rows<Row>(
+        db,
+        `SELECT r.*,s.label AS scale_label FROM readings r JOIN scales s ON s.id=r.scale_id
+        WHERE r.user_id=? AND r.first_received_at>=? AND r.id>?
+        AND (${clauses.join(" OR ")})
+        ORDER BY r.id ASC LIMIT 50`,
+        userId,
+        sinceSeconds,
+        cursor,
+        ...bodyTypes,
+      );
+      if (!batch.length) break;
+      const receipts = await receiptsOf(batch.map((r) => r.id));
+      for (const candidate of batch) {
+        const found = pendingOf(candidate, receipts.get(candidate.id)).filter(
+          ([key]) => key !== "weight_kg",
+        );
+        if (found.length) {
+          row = candidate;
+          pending = found;
+          break;
+        }
+      }
+      cursor = batch[batch.length - 1].id;
+    }
+  }
   return json({
     user,
     reading: row
       ? {
           id: row.id,
           scale: row.scale_label,
-          // Shortcuts must receive a JSON number: parsing decimal text as a
+          // Shortcuts must receive JSON numbers: parsing decimal text as a
           // Health quantity depends on the phone's decimal/thousands separators.
-          weight_kg: metricValue(
-            Number(row.weight_value),
-            Number(row.weight_unit),
-          ),
+          ...Object.fromEntries(pending),
           date: new Date(
             (row.time_quality === "trusted"
               ? row.meastime
@@ -1915,8 +2031,8 @@ export async function handleApp(
     const readings = await rows(
       db,
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
-      h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
-      LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
+      ${HEALTH_SYNC_RECEIPTS_SQL} FROM readings r JOIN scales s ON s.id=r.scale_id
+      LEFT JOIN users u ON u.id=r.user_id
       WHERE ${readingHasMetricSql(metric)}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
@@ -1947,9 +2063,8 @@ export async function handleApp(
         ?.type ?? 1;
     const readings = await rows(
       db,
-      `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
+      `SELECT r.*,s.label AS scale_label,${HEALTH_SYNC_RECEIPTS_SQL}
       FROM readings r JOIN scales s ON s.id=r.scale_id
-      LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
       WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder}`,
       id,
       ...(metric === 1 ? [] : [metric]),

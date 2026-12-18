@@ -108,10 +108,15 @@ Backup import validates device models against the shared model registry, includi
 The Sync API uses HTTP Basic `reader:password`, sharing the admin password by default. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Unknown users and errors return JSON. Readings API access covers all household users; the requested user is a filter, not an authorization boundary.
 
 Use [`/api/users/USER/readings`](../contracts/readings/v1/README.md) for all metrics
-and raw groups. `/weights` and the Apple Health Shortcut remain weight-only.
+and raw groups. `/weights` remains weight-only. The health-sync endpoints track
+weight, BMI, body fat and fat-free mass per reading and acknowledge each separately;
+`next` offers only the metrics requested with `metrics` (default: weight only). See
+the contract.
 Migration `0008_measurement_groups.sql` makes stored weight optional and preserves
 existing reading IDs and Health receipts. Local SQLite applies it automatically;
 apply pending D1 migrations before deploying the updated Worker.
+Migration `0014_health_sync_metrics.sql` adds a metric to Health receipts; existing
+receipts become weight receipts.
 Migration `0009_recognition_weight.sql` tracks the reference measurement time;
 existing assigned readings are picked up when the scale next requests its roster.
 

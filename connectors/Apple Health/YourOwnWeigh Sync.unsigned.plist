@@ -12,7 +12,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>WFCommentActionText</key>
-				<string>Before the first run, edit the three Text actions below. Include https:// in the server URL. The password stays in this Shortcut and syncs through your Apple Account. Install a separate copy for each person's own Apple Health account. Readings received since 2026-01-01 are eligible for import.</string>
+				<string>Before the first run, edit the three Text actions below. Include https:// in the server URL. The password stays in this Shortcut and syncs through your Apple Account. Install a separate copy for each person's own Apple Health account. Readings received since 2026-01-01 are eligible for import. Weight, BMI, body fat % and lean body mass are written when the reading has them.</string>
 			</dict>
 		</dict>
 		<dict>
@@ -21,7 +21,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>WFCommentActionText</key>
-				<string>On each run, up to 100 readings are logged oldest first. The server marks each one imported only after the Health action finishes. If the request fails, check the server URL, Readings API password, and numeric user ID or three-letter display name.</string>
+				<string>On each run, up to 100 readings are logged oldest first. The server marks each value imported only after the Health action finishes. If the request fails, check the server URL, Readings API password, and numeric user ID or three-letter display name.</string>
 			</dict>
 		</dict>
 		<dict>
@@ -30,7 +30,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>44FA8AC9-6387-419A-84B2-BAD20A0D1F55</string>
+				<string>80117C31-D62F-418B-BEC4-950A255A421D</string>
 				<key>CustomOutputName</key>
 				<string>Server URL</string>
 				<key>WFTextActionText</key>
@@ -43,7 +43,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>EF121280-DAB5-42F3-9CBC-0C275B4D3FBB</string>
+				<string>D59C4AF5-2C9D-4B1F-A551-3F8EF7722FAA</string>
 				<key>CustomOutputName</key>
 				<string>API Password</string>
 				<key>WFTextActionText</key>
@@ -56,7 +56,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>791B5E14-8EE7-4C6A-9C36-FE73A0636EFB</string>
+				<string>7E9D5EBA-9CE8-47AB-9AEB-15D380B37E1A</string>
 				<key>CustomOutputName</key>
 				<string>User ID or Short Name</string>
 				<key>WFTextActionText</key>
@@ -69,7 +69,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>896CF2E9-7882-4A6A-AFF2-1139235636ED</string>
+				<string>96D081C9-56AD-4EA9-BB7E-E877AA61D059</string>
 				<key>CustomOutputName</key>
 				<string>Basic Credentials</string>
 				<key>WFTextActionText</key>
@@ -85,7 +85,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>EF121280-DAB5-42F3-9CBC-0C275B4D3FBB</string>
+								<string>D59C4AF5-2C9D-4B1F-A551-3F8EF7722FAA</string>
 								<key>OutputName</key>
 								<string>API Password</string>
 							</dict>
@@ -102,7 +102,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>5DDCB62A-446B-4655-B5D6-F8EAA3CE1470</string>
+				<string>FFBE3599-AD3C-4350-8BF6-033FE77B01D6</string>
 				<key>CustomOutputName</key>
 				<string>Encoded Credentials</string>
 				<key>WFEncodeMode</key>
@@ -116,7 +116,7 @@
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>896CF2E9-7882-4A6A-AFF2-1139235636ED</string>
+						<string>96D081C9-56AD-4EA9-BB7E-E877AA61D059</string>
 						<key>OutputName</key>
 						<string>Basic Credentials</string>
 					</dict>
@@ -131,7 +131,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4A59ABF1-64F4-40B0-880B-B26349093270</string>
+				<string>6AE68CD1-8C77-45E7-99FC-7DA59E86F49F</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFRepeatCount</key>
@@ -144,7 +144,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>6853894B-0E21-4B28-9E82-3F286DDF8257</string>
+				<string>DD330A50-0F99-4251-9A8A-74514BAB32C9</string>
 				<key>CustomOutputName</key>
 				<string>Next Reading Response</string>
 				<key>WFURL</key>
@@ -152,7 +152,7 @@
 					<key>Value</key>
 					<dict>
 						<key>string</key>
-						<string>￼/api/users/￼/health-sync/next?since=2026-01-01</string>
+						<string>￼/api/users/￼/health-sync/next?since=2026-01-01&amp;metrics=weight_kg,bmi,fat_ratio_pct,fat_free_mass_kg</string>
 						<key>attachmentsByRange</key>
 						<dict>
 							<key>{0, 1}</key>
@@ -160,7 +160,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>44FA8AC9-6387-419A-84B2-BAD20A0D1F55</string>
+								<string>80117C31-D62F-418B-BEC4-950A255A421D</string>
 								<key>OutputName</key>
 								<string>Server URL</string>
 							</dict>
@@ -169,7 +169,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>791B5E14-8EE7-4C6A-9C36-FE73A0636EFB</string>
+								<string>7E9D5EBA-9CE8-47AB-9AEB-15D380B37E1A</string>
 								<key>OutputName</key>
 								<string>User ID or Short Name</string>
 							</dict>
@@ -214,7 +214,7 @@
 												<key>Type</key>
 												<string>ActionOutput</string>
 												<key>OutputUUID</key>
-												<string>5DDCB62A-446B-4655-B5D6-F8EAA3CE1470</string>
+												<string>FFBE3599-AD3C-4350-8BF6-033FE77B01D6</string>
 												<key>OutputName</key>
 												<string>Encoded Credentials</string>
 											</dict>
@@ -265,7 +265,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>5C5ECC77-C3A1-4DF9-959A-3A74C86577A0</string>
+				<string>8A6CD51A-E892-4503-BC6D-34DFF4332E05</string>
 				<key>CustomOutputName</key>
 				<string>Response Text</string>
 				<key>WFInput</key>
@@ -275,7 +275,7 @@
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>6853894B-0E21-4B28-9E82-3F286DDF8257</string>
+						<string>DD330A50-0F99-4251-9A8A-74514BAB32C9</string>
 						<key>OutputName</key>
 						<string>Next Reading Response</string>
 					</dict>
@@ -290,7 +290,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>44108AC5-9E1C-499D-8422-91A305148D37</string>
+				<string>FC68119E-C2A8-4142-A8D6-3ED557E143CD</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -308,7 +308,7 @@
 							<key>Type</key>
 							<string>ActionOutput</string>
 							<key>OutputUUID</key>
-							<string>5C5ECC77-C3A1-4DF9-959A-3A74C86577A0</string>
+							<string>8A6CD51A-E892-4503-BC6D-34DFF4332E05</string>
 							<key>OutputName</key>
 							<string>Response Text</string>
 						</dict>
@@ -324,7 +324,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>EBA9383D-DB6A-4656-B15A-6F0D535678A7</string>
+				<string>B8414612-ABEC-4200-B430-414E4A3E10B3</string>
 				<key>CustomOutputName</key>
 				<string>JSON Response</string>
 				<key>WFInput</key>
@@ -334,7 +334,7 @@
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>5C5ECC77-C3A1-4DF9-959A-3A74C86577A0</string>
+						<string>8A6CD51A-E892-4503-BC6D-34DFF4332E05</string>
 						<key>OutputName</key>
 						<string>Response Text</string>
 					</dict>
@@ -349,7 +349,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>44108AC5-9E1C-499D-8422-91A305148D37</string>
+				<string>FC68119E-C2A8-4142-A8D6-3ED557E143CD</string>
 				<key>WFControlFlowMode</key>
 				<integer>1</integer>
 			</dict>
@@ -399,7 +399,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>44108AC5-9E1C-499D-8422-91A305148D37</string>
+				<string>FC68119E-C2A8-4142-A8D6-3ED557E143CD</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -410,7 +410,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>AE0D42D4-3093-4B54-9467-9C0061B9737F</string>
+				<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
 				<key>CustomOutputName</key>
 				<string>Reading</string>
 				<key>WFDictionaryKey</key>
@@ -422,7 +422,7 @@
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>EBA9383D-DB6A-4656-B15A-6F0D535678A7</string>
+						<string>B8414612-ABEC-4200-B430-414E4A3E10B3</string>
 						<key>OutputName</key>
 						<string>JSON Response</string>
 					</dict>
@@ -437,7 +437,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8B156BBB-0BF8-4487-BDFF-F4A8A2A73D1F</string>
+				<string>ED97CA13-6D9C-4755-BDCA-C767AB338A6B</string>
 				<key>WFControlFlowMode</key>
 				<integer>0</integer>
 				<key>WFCondition</key>
@@ -453,7 +453,7 @@
 							<key>Type</key>
 							<string>ActionOutput</string>
 							<key>OutputUUID</key>
-							<string>AE0D42D4-3093-4B54-9467-9C0061B9737F</string>
+							<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
 							<key>OutputName</key>
 							<string>Reading</string>
 						</dict>
@@ -469,34 +469,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>ADC196A5-A6DF-4B05-B454-61F0D0A85B13</string>
-				<key>CustomOutputName</key>
-				<string>Weight kg</string>
-				<key>WFDictionaryKey</key>
-				<string>weight_kg</string>
-				<key>WFInput</key>
-				<dict>
-					<key>Value</key>
-					<dict>
-						<key>Type</key>
-						<string>ActionOutput</string>
-						<key>OutputUUID</key>
-						<string>AE0D42D4-3093-4B54-9467-9C0061B9737F</string>
-						<key>OutputName</key>
-						<string>Reading</string>
-					</dict>
-					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.getvalueforkey</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>UUID</key>
-				<string>9AD1AA19-D5F4-4A8F-A3D2-69C0DAEA9A03</string>
+				<string>51503E9C-B8A4-4176-A109-268D316FE973</string>
 				<key>CustomOutputName</key>
 				<string>Reading Date</string>
 				<key>WFDictionaryKey</key>
@@ -508,7 +481,7 @@
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>AE0D42D4-3093-4B54-9467-9C0061B9737F</string>
+						<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
 						<key>OutputName</key>
 						<string>Reading</string>
 					</dict>
@@ -523,7 +496,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>3EDA0BE7-230D-44CD-B57B-C7E4FC4D70FF</string>
+				<string>D7A1730F-AD28-4015-B785-08D1858B567E</string>
 				<key>CustomOutputName</key>
 				<string>Reading ID</string>
 				<key>WFDictionaryKey</key>
@@ -535,7 +508,7 @@
 						<key>Type</key>
 						<string>ActionOutput</string>
 						<key>OutputUUID</key>
-						<string>AE0D42D4-3093-4B54-9467-9C0061B9737F</string>
+						<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
 						<key>OutputName</key>
 						<string>Reading</string>
 					</dict>
@@ -546,43 +519,11 @@
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
-			<string>is.workflow.actions.conditional</string>
-			<key>WFWorkflowActionParameters</key>
-			<dict>
-				<key>GroupingIdentifier</key>
-				<string>7B76DD4F-AC30-4197-88A7-6DF419330B3E</string>
-				<key>WFControlFlowMode</key>
-				<integer>0</integer>
-				<key>WFCondition</key>
-				<integer>100</integer>
-				<key>WFInput</key>
-				<dict>
-					<key>Type</key>
-					<string>Variable</string>
-					<key>Variable</key>
-					<dict>
-						<key>Value</key>
-						<dict>
-							<key>Type</key>
-							<string>ActionOutput</string>
-							<key>OutputUUID</key>
-							<string>ADC196A5-A6DF-4B05-B454-61F0D0A85B13</string>
-							<key>OutputName</key>
-							<string>Weight kg</string>
-						</dict>
-						<key>WFSerializationType</key>
-						<string>WFTextTokenAttachment</string>
-					</dict>
-				</dict>
-			</dict>
-		</dict>
-		<dict>
-			<key>WFWorkflowActionIdentifier</key>
 			<string>is.workflow.actions.date</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>496BFAAD-E3CD-45C0-8D56-9459678C19E3</string>
+				<string>381A38C3-CED2-4D5A-B84F-ED3E803E2354</string>
 				<key>WFDateActionMode</key>
 				<string>Specified Date</string>
 				<key>WFDateActionDate</key>
@@ -598,7 +539,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>9AD1AA19-D5F4-4A8F-A3D2-69C0DAEA9A03</string>
+								<string>51503E9C-B8A4-4176-A109-268D316FE973</string>
 								<key>OutputName</key>
 								<string>Reading Date</string>
 							</dict>
@@ -611,11 +552,70 @@
 		</dict>
 		<dict>
 			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.getvalueforkey</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>6925AB87-F058-4B06-93F0-5343E2BC4DA2</string>
+				<key>CustomOutputName</key>
+				<string>Weight kg</string>
+				<key>WFDictionaryKey</key>
+				<string>weight_kg</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
+						<key>OutputName</key>
+						<string>Reading</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>EC5EA3D2-4793-4C49-BCE3-F146D906C2FE</string>
+				<key>WFControlFlowMode</key>
+				<integer>0</integer>
+				<key>WFCondition</key>
+				<integer>100</integer>
+				<key>WFInput</key>
+				<dict>
+					<key>Type</key>
+					<string>Variable</string>
+					<key>Variable</key>
+					<dict>
+						<key>Value</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>6925AB87-F058-4B06-93F0-5343E2BC4DA2</string>
+							<key>OutputName</key>
+							<string>Weight kg</string>
+						</dict>
+						<key>WFSerializationType</key>
+						<string>WFTextTokenAttachment</string>
+					</dict>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
 			<string>is.workflow.actions.health.quantity.log</string>
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>5B902D8A-1E90-4492-8284-3296FA7B09E3</string>
+				<string>6298BE07-CACA-4A4A-8F05-182B1B4422F0</string>
 				<key>WFQuantitySampleType</key>
 				<string>Weight</string>
 				<key>WFQuantitySampleQuantity</key>
@@ -627,7 +627,7 @@
 							<key>Type</key>
 							<string>ActionOutput</string>
 							<key>OutputUUID</key>
-							<string>ADC196A5-A6DF-4B05-B454-61F0D0A85B13</string>
+							<string>6925AB87-F058-4B06-93F0-5343E2BC4DA2</string>
 							<key>OutputName</key>
 							<string>Weight kg</string>
 						</dict>
@@ -641,15 +641,23 @@
 				<dict>
 					<key>Value</key>
 					<dict>
-						<key>Type</key>
-						<string>ActionOutput</string>
-						<key>OutputUUID</key>
-						<string>496BFAAD-E3CD-45C0-8D56-9459678C19E3</string>
-						<key>OutputName</key>
-						<string>Date</string>
+						<key>string</key>
+						<string>￼</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>381A38C3-CED2-4D5A-B84F-ED3E803E2354</string>
+								<key>OutputName</key>
+								<string>Date</string>
+							</dict>
+						</dict>
 					</dict>
 					<key>WFSerializationType</key>
-					<string>WFTextTokenAttachment</string>
+					<string>WFTextTokenString</string>
 				</dict>
 			</dict>
 		</dict>
@@ -659,13 +667,13 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>UUID</key>
-				<string>D6F52BFE-038F-4DBB-900B-3AC3AFA71C69</string>
+				<string>C92B414A-89BE-459E-99E4-7D359466A5F1</string>
 				<key>WFURL</key>
 				<dict>
 					<key>Value</key>
 					<dict>
 						<key>string</key>
-						<string>￼/api/users/￼/health-sync/ack?reading_id=￼</string>
+						<string>￼/api/users/￼/health-sync/ack?reading_id=￼&amp;metric=weight_kg</string>
 						<key>attachmentsByRange</key>
 						<dict>
 							<key>{0, 1}</key>
@@ -673,7 +681,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>44FA8AC9-6387-419A-84B2-BAD20A0D1F55</string>
+								<string>80117C31-D62F-418B-BEC4-950A255A421D</string>
 								<key>OutputName</key>
 								<string>Server URL</string>
 							</dict>
@@ -682,7 +690,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>791B5E14-8EE7-4C6A-9C36-FE73A0636EFB</string>
+								<string>7E9D5EBA-9CE8-47AB-9AEB-15D380B37E1A</string>
 								<key>OutputName</key>
 								<string>User ID or Short Name</string>
 							</dict>
@@ -691,7 +699,7 @@
 								<key>Type</key>
 								<string>ActionOutput</string>
 								<key>OutputUUID</key>
-								<string>3EDA0BE7-230D-44CD-B57B-C7E4FC4D70FF</string>
+								<string>D7A1730F-AD28-4015-B785-08D1858B567E</string>
 								<key>OutputName</key>
 								<string>Reading ID</string>
 							</dict>
@@ -736,7 +744,7 @@
 												<key>Type</key>
 												<string>ActionOutput</string>
 												<key>OutputUUID</key>
-												<string>5DDCB62A-446B-4655-B5D6-F8EAA3CE1470</string>
+												<string>FFBE3599-AD3C-4350-8BF6-033FE77B01D6</string>
 												<key>OutputName</key>
 												<string>Encoded Credentials</string>
 											</dict>
@@ -787,9 +795,851 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>7B76DD4F-AC30-4197-88A7-6DF419330B3E</string>
+				<string>EC5EA3D2-4793-4C49-BCE3-F146D906C2FE</string>
 				<key>WFControlFlowMode</key>
-				<integer>1</integer>
+				<integer>2</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.getvalueforkey</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>1C6A978F-5161-4EA7-B342-91F5012B4B09</string>
+				<key>CustomOutputName</key>
+				<string>BMI</string>
+				<key>WFDictionaryKey</key>
+				<string>bmi</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
+						<key>OutputName</key>
+						<string>Reading</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>9B79B5F2-BEE1-440A-A989-D82C7FD425C9</string>
+				<key>WFControlFlowMode</key>
+				<integer>0</integer>
+				<key>WFCondition</key>
+				<integer>100</integer>
+				<key>WFInput</key>
+				<dict>
+					<key>Type</key>
+					<string>Variable</string>
+					<key>Variable</key>
+					<dict>
+						<key>Value</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>1C6A978F-5161-4EA7-B342-91F5012B4B09</string>
+							<key>OutputName</key>
+							<string>BMI</string>
+						</dict>
+						<key>WFSerializationType</key>
+						<string>WFTextTokenAttachment</string>
+					</dict>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.health.quantity.log</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>3376347D-B1F0-4E83-9C48-56240B563C7C</string>
+				<key>WFQuantitySampleType</key>
+				<string>Body Mass Index</string>
+				<key>WFQuantitySampleQuantity</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Magnitude</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>1C6A978F-5161-4EA7-B342-91F5012B4B09</string>
+							<key>OutputName</key>
+							<string>BMI</string>
+						</dict>
+						<key>Unit</key>
+						<string>count</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFQuantityFieldValue</string>
+				</dict>
+				<key>WFQuantitySampleDate</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>381A38C3-CED2-4D5A-B84F-ED3E803E2354</string>
+								<key>OutputName</key>
+								<string>Date</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.downloadurl</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>24878F05-D7FD-437A-9BEE-779B6A23E3C0</string>
+				<key>WFURL</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼/api/users/￼/health-sync/ack?reading_id=￼&amp;metric=bmi</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>80117C31-D62F-418B-BEC4-950A255A421D</string>
+								<key>OutputName</key>
+								<string>Server URL</string>
+							</dict>
+							<key>{12, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>7E9D5EBA-9CE8-47AB-9AEB-15D380B37E1A</string>
+								<key>OutputName</key>
+								<string>User ID or Short Name</string>
+							</dict>
+							<key>{41, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>D7A1730F-AD28-4015-B785-08D1858B567E</string>
+								<key>OutputName</key>
+								<string>Reading ID</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+				<key>WFHTTPMethod</key>
+				<string>POST</string>
+				<key>WFHTTPHeaders</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFDictionaryFieldValueItems</key>
+						<array>
+							<dict>
+								<key>WFItemType</key>
+								<integer>0</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>Authorization</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>Basic ￼</string>
+										<key>attachmentsByRange</key>
+										<dict>
+											<key>{6, 1}</key>
+											<dict>
+												<key>Type</key>
+												<string>ActionOutput</string>
+												<key>OutputUUID</key>
+												<string>FFBE3599-AD3C-4350-8BF6-033FE77B01D6</string>
+												<key>OutputName</key>
+												<string>Encoded Credentials</string>
+											</dict>
+										</dict>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+							<dict>
+								<key>WFItemType</key>
+								<integer>0</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>ngrok-skip-browser-warning</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>true</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFDictionaryFieldValue</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>9B79B5F2-BEE1-440A-A989-D82C7FD425C9</string>
+				<key>WFControlFlowMode</key>
+				<integer>2</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.getvalueforkey</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>5E2F8F83-F3DD-45B6-8489-E0E1AAA13ACD</string>
+				<key>CustomOutputName</key>
+				<string>Body Fat %</string>
+				<key>WFDictionaryKey</key>
+				<string>fat_ratio_pct</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
+						<key>OutputName</key>
+						<string>Reading</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>A5B2B992-C271-4955-B019-28F7532E8D35</string>
+				<key>WFControlFlowMode</key>
+				<integer>0</integer>
+				<key>WFCondition</key>
+				<integer>100</integer>
+				<key>WFInput</key>
+				<dict>
+					<key>Type</key>
+					<string>Variable</string>
+					<key>Variable</key>
+					<dict>
+						<key>Value</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>5E2F8F83-F3DD-45B6-8489-E0E1AAA13ACD</string>
+							<key>OutputName</key>
+							<string>Body Fat %</string>
+						</dict>
+						<key>WFSerializationType</key>
+						<string>WFTextTokenAttachment</string>
+					</dict>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.health.quantity.log</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>843E82F9-5BE8-4E50-A706-720A2B68CE7B</string>
+				<key>WFQuantitySampleType</key>
+				<string>Body Fat Percentage</string>
+				<key>WFQuantitySampleQuantity</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Magnitude</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>5E2F8F83-F3DD-45B6-8489-E0E1AAA13ACD</string>
+							<key>OutputName</key>
+							<string>Body Fat %</string>
+						</dict>
+						<key>Unit</key>
+						<string>%</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFQuantityFieldValue</string>
+				</dict>
+				<key>WFQuantitySampleDate</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>381A38C3-CED2-4D5A-B84F-ED3E803E2354</string>
+								<key>OutputName</key>
+								<string>Date</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.downloadurl</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>0912EBAF-D790-44C4-A59C-29839C19D1F3</string>
+				<key>WFURL</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼/api/users/￼/health-sync/ack?reading_id=￼&amp;metric=fat_ratio_pct</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>80117C31-D62F-418B-BEC4-950A255A421D</string>
+								<key>OutputName</key>
+								<string>Server URL</string>
+							</dict>
+							<key>{12, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>7E9D5EBA-9CE8-47AB-9AEB-15D380B37E1A</string>
+								<key>OutputName</key>
+								<string>User ID or Short Name</string>
+							</dict>
+							<key>{41, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>D7A1730F-AD28-4015-B785-08D1858B567E</string>
+								<key>OutputName</key>
+								<string>Reading ID</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+				<key>WFHTTPMethod</key>
+				<string>POST</string>
+				<key>WFHTTPHeaders</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFDictionaryFieldValueItems</key>
+						<array>
+							<dict>
+								<key>WFItemType</key>
+								<integer>0</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>Authorization</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>Basic ￼</string>
+										<key>attachmentsByRange</key>
+										<dict>
+											<key>{6, 1}</key>
+											<dict>
+												<key>Type</key>
+												<string>ActionOutput</string>
+												<key>OutputUUID</key>
+												<string>FFBE3599-AD3C-4350-8BF6-033FE77B01D6</string>
+												<key>OutputName</key>
+												<string>Encoded Credentials</string>
+											</dict>
+										</dict>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+							<dict>
+								<key>WFItemType</key>
+								<integer>0</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>ngrok-skip-browser-warning</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>true</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFDictionaryFieldValue</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>A5B2B992-C271-4955-B019-28F7532E8D35</string>
+				<key>WFControlFlowMode</key>
+				<integer>2</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.getvalueforkey</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>5AED9EB7-4353-444B-B63D-718256BC943B</string>
+				<key>CustomOutputName</key>
+				<string>Lean Body Mass kg</string>
+				<key>WFDictionaryKey</key>
+				<string>fat_free_mass_kg</string>
+				<key>WFInput</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Type</key>
+						<string>ActionOutput</string>
+						<key>OutputUUID</key>
+						<string>F54FED06-8AAF-42CA-8FDF-2288C1CFBE2C</string>
+						<key>OutputName</key>
+						<string>Reading</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenAttachment</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>940FB780-A936-43B8-86BD-AB578F3B9593</string>
+				<key>WFControlFlowMode</key>
+				<integer>0</integer>
+				<key>WFCondition</key>
+				<integer>100</integer>
+				<key>WFInput</key>
+				<dict>
+					<key>Type</key>
+					<string>Variable</string>
+					<key>Variable</key>
+					<dict>
+						<key>Value</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>5AED9EB7-4353-444B-B63D-718256BC943B</string>
+							<key>OutputName</key>
+							<string>Lean Body Mass kg</string>
+						</dict>
+						<key>WFSerializationType</key>
+						<string>WFTextTokenAttachment</string>
+					</dict>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.health.quantity.log</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>AD0389EF-F40A-417E-8455-0792098A92AB</string>
+				<key>WFQuantitySampleType</key>
+				<string>Lean Body Mass</string>
+				<key>WFQuantitySampleQuantity</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>Magnitude</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>5AED9EB7-4353-444B-B63D-718256BC943B</string>
+							<key>OutputName</key>
+							<string>Lean Body Mass kg</string>
+						</dict>
+						<key>Unit</key>
+						<string>kg</string>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFQuantityFieldValue</string>
+				</dict>
+				<key>WFQuantitySampleDate</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>381A38C3-CED2-4D5A-B84F-ED3E803E2354</string>
+								<key>OutputName</key>
+								<string>Date</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.downloadurl</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>76CD6298-435F-41B3-9370-70E401594D77</string>
+				<key>WFURL</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼/api/users/￼/health-sync/ack?reading_id=￼&amp;metric=fat_free_mass_kg</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>80117C31-D62F-418B-BEC4-950A255A421D</string>
+								<key>OutputName</key>
+								<string>Server URL</string>
+							</dict>
+							<key>{12, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>7E9D5EBA-9CE8-47AB-9AEB-15D380B37E1A</string>
+								<key>OutputName</key>
+								<string>User ID or Short Name</string>
+							</dict>
+							<key>{41, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>D7A1730F-AD28-4015-B785-08D1858B567E</string>
+								<key>OutputName</key>
+								<string>Reading ID</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+				<key>WFHTTPMethod</key>
+				<string>POST</string>
+				<key>WFHTTPHeaders</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>WFDictionaryFieldValueItems</key>
+						<array>
+							<dict>
+								<key>WFItemType</key>
+								<integer>0</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>Authorization</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>Basic ￼</string>
+										<key>attachmentsByRange</key>
+										<dict>
+											<key>{6, 1}</key>
+											<dict>
+												<key>Type</key>
+												<string>ActionOutput</string>
+												<key>OutputUUID</key>
+												<string>FFBE3599-AD3C-4350-8BF6-033FE77B01D6</string>
+												<key>OutputName</key>
+												<string>Encoded Credentials</string>
+											</dict>
+										</dict>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+							<dict>
+								<key>WFItemType</key>
+								<integer>0</integer>
+								<key>WFKey</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>ngrok-skip-browser-warning</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+								<key>WFValue</key>
+								<dict>
+									<key>Value</key>
+									<dict>
+										<key>string</key>
+										<string>true</string>
+										<key>attachmentsByRange</key>
+										<dict/>
+									</dict>
+									<key>WFSerializationType</key>
+									<string>WFTextTokenString</string>
+								</dict>
+							</dict>
+						</array>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFDictionaryFieldValue</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>940FB780-A936-43B8-86BD-AB578F3B9593</string>
+				<key>WFControlFlowMode</key>
+				<integer>2</integer>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.gettext</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>UUID</key>
+				<string>754EE272-46DA-46CE-857D-6A8FA6941BC9</string>
+				<key>CustomOutputName</key>
+				<string>Imported Values</string>
+				<key>WFTextActionText</key>
+				<dict>
+					<key>Value</key>
+					<dict>
+						<key>string</key>
+						<string>￼￼￼￼</string>
+						<key>attachmentsByRange</key>
+						<dict>
+							<key>{0, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>6925AB87-F058-4B06-93F0-5343E2BC4DA2</string>
+								<key>OutputName</key>
+								<string>Weight kg</string>
+							</dict>
+							<key>{1, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>1C6A978F-5161-4EA7-B342-91F5012B4B09</string>
+								<key>OutputName</key>
+								<string>BMI</string>
+							</dict>
+							<key>{2, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>5E2F8F83-F3DD-45B6-8489-E0E1AAA13ACD</string>
+								<key>OutputName</key>
+								<string>Body Fat %</string>
+							</dict>
+							<key>{3, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>5AED9EB7-4353-444B-B63D-718256BC943B</string>
+								<key>OutputName</key>
+								<string>Lean Body Mass kg</string>
+							</dict>
+						</dict>
+					</dict>
+					<key>WFSerializationType</key>
+					<string>WFTextTokenString</string>
+				</dict>
+			</dict>
+		</dict>
+		<dict>
+			<key>WFWorkflowActionIdentifier</key>
+			<string>is.workflow.actions.conditional</string>
+			<key>WFWorkflowActionParameters</key>
+			<dict>
+				<key>GroupingIdentifier</key>
+				<string>F3981CFF-C2B2-4105-BC1B-AC2AA576AA1B</string>
+				<key>WFControlFlowMode</key>
+				<integer>0</integer>
+				<key>WFCondition</key>
+				<integer>101</integer>
+				<key>WFInput</key>
+				<dict>
+					<key>Type</key>
+					<string>Variable</string>
+					<key>Variable</key>
+					<dict>
+						<key>Value</key>
+						<dict>
+							<key>Type</key>
+							<string>ActionOutput</string>
+							<key>OutputUUID</key>
+							<string>754EE272-46DA-46CE-857D-6A8FA6941BC9</string>
+							<key>OutputName</key>
+							<string>Imported Values</string>
+						</dict>
+						<key>WFSerializationType</key>
+						<string>WFTextTokenAttachment</string>
+					</dict>
+				</dict>
 			</dict>
 		</dict>
 		<dict>
@@ -802,7 +1652,7 @@
 					<key>Value</key>
 					<dict>
 						<key>string</key>
-						<string>Invalid Weight</string>
+						<string>Nothing to import</string>
 						<key>attachmentsByRange</key>
 						<dict/>
 					</dict>
@@ -814,9 +1664,19 @@
 					<key>Value</key>
 					<dict>
 						<key>string</key>
-						<string>The server returned no weight. Nothing was written to Apple Health or acknowledged. Please check this reading on the server.</string>
+						<string>Reading ￼ has no value this Shortcut can write. Nothing was written to Apple Health or acknowledged.</string>
 						<key>attachmentsByRange</key>
-						<dict/>
+						<dict>
+							<key>{8, 1}</key>
+							<dict>
+								<key>Type</key>
+								<string>ActionOutput</string>
+								<key>OutputUUID</key>
+								<string>D7A1730F-AD28-4015-B785-08D1858B567E</string>
+								<key>OutputName</key>
+								<string>Reading ID</string>
+							</dict>
+						</dict>
 					</dict>
 					<key>WFSerializationType</key>
 					<string>WFTextTokenString</string>
@@ -837,7 +1697,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>7B76DD4F-AC30-4197-88A7-6DF419330B3E</string>
+				<string>F3981CFF-C2B2-4105-BC1B-AC2AA576AA1B</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -848,7 +1708,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8B156BBB-0BF8-4487-BDFF-F4A8A2A73D1F</string>
+				<string>ED97CA13-6D9C-4755-BDCA-C767AB338A6B</string>
 				<key>WFControlFlowMode</key>
 				<integer>1</integer>
 			</dict>
@@ -865,7 +1725,7 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>8B156BBB-0BF8-4487-BDFF-F4A8A2A73D1F</string>
+				<string>ED97CA13-6D9C-4755-BDCA-C767AB338A6B</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 			</dict>
@@ -876,11 +1736,11 @@
 			<key>WFWorkflowActionParameters</key>
 			<dict>
 				<key>GroupingIdentifier</key>
-				<string>4A59ABF1-64F4-40B0-880B-B26349093270</string>
+				<string>6AE68CD1-8C77-45E7-99FC-7DA59E86F49F</string>
 				<key>WFControlFlowMode</key>
 				<integer>2</integer>
 				<key>UUID</key>
-				<string>F6B1E03D-6AF9-4916-B8D2-1229818A541C</string>
+				<string>065FA871-FD9F-4A59-8B36-8F69010EF906</string>
 			</dict>
 		</dict>
 	</array>

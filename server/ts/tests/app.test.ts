@@ -267,10 +267,12 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       readings: {
         weight_kg: number;
         health_sync_acknowledged_at: string | null;
+        health_sync_acknowledged: Record<string, string>;
       }[];
     };
     assert.equal(namedData.user.id, 1);
     assert.equal(namedData.readings[0].weight_kg, 73.25);
+    assert.deepEqual(namedData.readings[0].health_sync_acknowledged, {});
     assert.equal(namedData.readings[0].health_sync_acknowledged_at, null);
     assert.equal(
       (
@@ -331,6 +333,35 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       ).status,
       200,
     );
+    // BMI has its own receipt and is still pending after the weight ack.
+    const bmiPending = (await (
+      await handleApp(
+        new Request(
+          "https://local.test/api/users/SAM/health-sync/next?since=1970-01-01&metrics=weight_kg,bmi",
+          { headers: healthAuth },
+        ),
+        env,
+      )
+    ).json()) as { reading: Record<string, unknown> };
+    assert.deepEqual(Object.keys(bmiPending.reading), [
+      "id",
+      "scale",
+      "bmi",
+      "date",
+      "time_quality",
+    ]);
+    assert.equal(
+      (
+        await handleApp(
+          new Request(
+            `https://local.test/api/users/sam/health-sync/ack?reading_id=${entry.reading.id}&metric=bmi`,
+            { method: "POST", headers: healthAuth },
+          ),
+          env,
+        )
+      ).status,
+      200,
+    );
     assert.doesNotMatch(await (await request("/")).text(), /Health Sync/);
     for (const path of ["/readings", "/users/1/readings"]) {
       const page = await (await request(path)).text();
@@ -352,10 +383,23 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
         }),
         env,
       )
-    ).json()) as { readings: { health_sync_acknowledged_at: string | null }[] };
+    ).json()) as {
+      readings: {
+        health_sync_acknowledged_at: string | null;
+        health_sync_acknowledged: Record<string, string>;
+      }[];
+    };
+    assert.deepEqual(
+      Object.keys(afterAck.readings[0].health_sync_acknowledged).sort(),
+      ["bmi", "weight_kg"],
+    );
     assert.match(
-      afterAck.readings[0].health_sync_acknowledged_at ?? "",
+      afterAck.readings[0].health_sync_acknowledged.weight_kg,
       /^\d{4}-\d\d-\d\dT/,
+    );
+    assert.equal(
+      afterAck.readings[0].health_sync_acknowledged_at,
+      afterAck.readings[0].health_sync_acknowledged.weight_kg,
     );
     assert.equal(
       (
