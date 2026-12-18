@@ -43,11 +43,17 @@ The response contains `user`, `readings`, `available_metrics`, and `next_cursor`
 Each reading includes:
 
 - `id`, `scale`, `meastime`, `timestamp`, `time_quality`, `received_at`,
-  `ordering_time`, `attribution`, `candidate_ids` and `health_sync_acknowledged_at`.
+  `ordering_time`, `attribution`, `candidate_ids`, `health_sync_acknowledged_at`
+  and `health_sync_acknowledged`.
   `attribution` says how the reading reached the person: `device` (the scale
   recognised them), `manual` (assigned by hand) or `import` (from a Withings
   data export; `scale` is then the scale it was filed under, not proof of the
   device that measured it).
+- `health_sync_acknowledged_at`: the ISO time the `weight_kg` receipt was recorded,
+  or `null` when the weight was not acknowledged.
+- `health_sync_acknowledged`: an object from health-sync metric (`weight_kg`,
+  `bmi`, `fat_ratio_pct`, `fat_free_mass_kg`) to the ISO time its receipt was
+  recorded; `{}` when nothing was acknowledged.
 - `weight_kg` (JSON number), `value` (integer) and `unit` (decimal exponent),
   all `null` for a group without weight.
 - `metrics`: named JSON numbers for documented whole-body metrics. Keys are
@@ -55,7 +61,8 @@ Each reading includes:
   `water_mass_kg`, `bone_mass_kg`, `heart_rate_bpm`, `visceral_fat_index`,
   `basal_metabolic_rate_kcal` (kcal/day), `metabolic_age_years`,
   `pulse_wave_velocity_mps` and `vascular_age_years`. Only values actually
-  received are included. No body-fat percentage is inferred from mass.
+  received are included; nothing is calculated here (health-sync below calculates
+  its own body-composition values).
 - `measures`: the original integer `type`, `value`, `unit`, and any additional
   fields such as `position`. Physical value is `value × 10^unit`. Unknown type IDs
   are retained here without guessed labels. If several positions share a type,
@@ -76,15 +83,67 @@ Untrusted device dates use receive time for ordering and have `timestamp:null`.
 The older exclusive `before` epoch filter is also accepted; prefer the cursor.
 
 `GET /api/users/USER/weights` returns the weight-only response with numeric
-`weight_kg` and excludes groups without weight. The Apple Health `health-sync/next`
-and `health-sync/ack` endpoints also remain weight-only. Their receipt confirms a
-weight import, not that body composition or heart rate was imported. Reading the
-general API does not acknowledge or remove anything.
+`weight_kg` and excludes groups without weight. Reading the general API does not
+acknowledge or remove anything.
 
-`GET /api/users/USER/health-sync/next` returns `reading.weight_kg` as a JSON number
-(for example, `123.456`, without quotes), so Apple Shortcuts can write kilograms
-without interpreting decimal text using the phone's locale. It returns
-`reading: null` when no readings are pending.
+The health-sync endpoints let a client such as the Apple Health Shortcut import
+each reading once. They track four metrics per reading: `weight_kg`, `bmi`,
+`fat_ratio_pct` (%) and `fat_free_mass_kg`. `weight_kg` exists when the reading
+has a weight. `bmi` = weight / (height in metres)^2, rounded to 2 decimals, using
+the user's profile height at request time; it is offered whenever the reading has
+a weight above zero and the user has a height above zero. It has its own receipt,
+so it stays pending after `weight_kg` is acknowledged, and a later change of the
+profile height changes the value of a reading not acknowledged yet. `fat_ratio_pct` and `fat_free_mass_kg` are the scale's own values
+when it sends exactly one measure of that type (segmented values are not
+offered). Otherwise, when the reading has exactly one fat mass and a weight above
+zero, they are calculated at request time: `fat_ratio_pct` = fat mass / weight
+x 100 and `fat_free_mass_kg` = weight - fat mass, each rounded to 2 decimals.
+Each metric is decided on its own, so a measured value is never replaced by a
+calculated one. A Body+ (WBS05) sends fat mass only, so it is offered calculated
+values. Nothing calculated (including `bmi`) is stored; the readings API
+`metrics` above remain received values only and never contain `bmi`. A reading with fat mass but no weight offers neither.
+
+`GET /api/users/USER/health-sync/next?since=YYYY-MM-DD&metrics=LIST` returns
+`{user, reading}`. `since` is an inclusive UTC date filtering on the time the
+server first received the reading. `metrics` is an optional comma-separated list
+of the health-sync metrics the client handles, for example
+`metrics=weight_kg,bmi`; it defaults to `weight_kg`. Order and duplicates do not
+matter. An unknown metric or an empty list returns 400 `{"error":"invalid metrics"}`.
+`reading` is the oldest (lowest `id`) reading with a requested metric pending, or
+`null` when nothing is pending:
+
+1. When `weight_kg` is requested, readings with a weight not yet acknowledged come
+   first, oldest first. The reading carries `weight_kg` plus the other requested
+   metrics it has and that are not acknowledged yet.
+2. Only when no such reading exists (or `weight_kg` is not requested), the oldest
+   reading (with or without weight) that still has an unacknowledged requested
+   `bmi`, `fat_ratio_pct` or `fat_free_mass_kg`. It carries only those keys, never
+   `weight_kg`.
+
+Without `metrics`, the response is the weight-only one: a reading is offered only
+when it has an unacknowledged weight, and it is `{id, scale, weight_kg, date,
+time_quality}`. Readings that only hold body composition are never offered.
+
+The reading is `{id, scale, date, time_quality}` plus one key per pending requested
+metric. Values are JSON numbers (for example `123.456`, without quotes), so Apple
+Shortcuts can write them without interpreting decimal text using the phone's
+locale. Acknowledged, missing or unrequested metrics are omitted, not `null`.
+
+`POST /api/users/USER/health-sync/ack?reading_id=N&metric=fat_ratio_pct`
+records a receipt for that metric of that reading and answers
+`{"ok":true,"reading_id":N,"metric":"fat_ratio_pct"}`. `metric` is optional and
+defaults to `weight_kg`. Repeating an acknowledgement changes nothing. An unknown
+`metric` returns 400 `{"error":"invalid metric"}`; a reading that does not belong
+to the user or lacks that metric returns 404 `{"error":"Unknown reading"}`.
+
+A Withings history import that counts its weigh-ins as already in Apple Health
+records receipts for every health-sync metric of each imported reading, so none
+of them is offered. `bmi` is included even while the user has no height, so
+setting one later does not make the history pending.
+
+A client acknowledges each metric only after writing it, and requests in `metrics`
+only the metrics it can acknowledge. The current Apple Health Shortcut requests all
+four.
 
 Compatibility: earlier releases returned `weight_kg` and named `metrics` values
 as decimal strings. They are now JSON numbers across `/readings`, `/weights`

@@ -143,10 +143,15 @@ Readings API. Delivery runs after the upload is committed and never changes the
 reply to the scale.
 
 Use [`/api/users/USER/readings`](../contracts/readings/v1/README.md) for all metrics
-and raw groups. `/weights` and the Apple Health Shortcut remain weight-only.
+and raw groups. `/weights` remains weight-only. The health-sync endpoints track
+weight, BMI, body fat and fat-free mass per reading and acknowledge each separately;
+`next` offers only the metrics requested with `metrics` (default: weight only). See
+the contract.
 Migration `0008_measurement_groups.sql` makes stored weight optional and preserves
 existing reading IDs and Health receipts. Local SQLite applies it automatically;
 apply pending D1 migrations before deploying the updated Worker.
+Migration `0017_health_sync_metrics.sql` adds a metric to Health receipts; existing
+receipts become weight receipts.
 Migration `0009_recognition_weight.sql` tracks the reference measurement time;
 existing assigned readings are picked up when the scale next requests its roster.
 

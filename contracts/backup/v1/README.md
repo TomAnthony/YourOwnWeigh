@@ -21,8 +21,10 @@ Measurement-only groups have `weight_value:null` and `weight_unit:null`.
 `measures_json` preserves item metadata such as `position`; `group_json` preserves
 the complete group, including `algo` and unknown fields. Pre-metric backups may
 omit `group_json`; import supplies `null`. These JSON strings are validated before
-staging, and richer readings and existing weight-only Health receipts survive
-both merge and replace.
+staging, and richer readings and Health receipts survive both merge and replace.
+A receipt row has `user_id`, `reading_id`, `metric` (`weight_kg`, `bmi`,
+`fat_ratio_pct` or `fat_free_mass_kg`) and `synced_at`. Older backups may omit
+`metric`; import supplies `weight_kg`. Any other metric is rejected.
 
 `accessSettings` carries the Sync API password settings, the OpenID Connect
 settings and an `accounts` entry: a JSON string listing each account's username,
@@ -49,7 +51,7 @@ ID can be someone else in another household. Link anyone else again on the Admin
 page.
 
 Merge keeps local edits, matches users by numeric Withings ID and scales by MAC,
-and remaps reading/scale references while deduplicating readings and receipts.
+and remaps reading/scale references while deduplicating readings and receipts (one receipt per user, reading and metric).
 A matching MAC with a different model or secret is an error. Replace removes
 household rows and restores the staged data. The final change is one SQLite
 transaction or D1 batch; staging failures never replace active data. A committed
