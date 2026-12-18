@@ -6,7 +6,7 @@
 import { bridgeHash } from "./bridge.ts";
 import { firmwareVersion } from "./firmware_observation.ts";
 import { isLanguagePreference } from "./i18n.ts";
-import { validateStoredMetrics } from "./metrics.ts";
+import { isHealthSyncMetric, validateStoredMetrics } from "./metrics.ts";
 import { SCALE_MODELS } from "./models.ts";
 import { screenIds } from "./screens.ts";
 type Row = Record<string, string | number | null>;
@@ -25,7 +25,7 @@ const columns: Record<string, string[]> = {
     "id scale_id user_id attribution candidate_ids attribstatus meastime time_quality weight_value weight_unit measures_json group_json payload_hash first_received_at last_received_at attempts".split(
       " ",
     ),
-  health_sync_receipts: "user_id reading_id synced_at".split(" "),
+  health_sync_receipts: "user_id reading_id metric synced_at".split(" "),
   reviewed_captures: "scale_id digest document captured_at".split(" "),
   events:
     "id scale_id event_type epoch user_id data_json payload_hash received_at attempts".split(
@@ -157,6 +157,14 @@ function parse(raw: string): Backup {
         !("group_json" in row)
       )
         row.group_json = null;
+      // Receipts from before per-metric acknowledgement covered weight only.
+      if (
+        section === "health_sync_receipts" &&
+        row &&
+        typeof row === "object" &&
+        !("metric" in row)
+      )
+        row.metric = "weight_kg";
       const fields = [
         "firmware_version",
         "firmware_confirmed_at",
@@ -215,6 +223,8 @@ function parse(raw: string): Backup {
         screenIds(row.screens) === null
       )
         throw new Error("Invalid screen selection");
+      if (section === "health_sync_receipts" && !isHealthSyncMetric(row.metric))
+        throw new Error("Invalid health_sync_receipts metric");
       if ("id" in row && !integer(row.id, 1))
         throw new Error(`Invalid ${section} ID`);
       if (
@@ -521,7 +531,7 @@ export async function commitBackup(
         scales: "mac",
         scale_users: "scale_id,user_id",
         readings: "payload_hash",
-        health_sync_receipts: "user_id,reading_id",
+        health_sync_receipts: "user_id,reading_id,metric",
         reviewed_captures: "scale_id",
         events: "payload_hash",
       } as Record<string, string>

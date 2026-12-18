@@ -126,6 +126,7 @@ test(
         {
           user_id: 17,
           reading_id: 1,
+          metric: "weight_kg",
           synced_at: 1700000001,
         },
       );
@@ -187,6 +188,74 @@ test("upgrading resends the WBS04 roster once so it carries birth dates", async 
       .first<{ roster_enabled: number }>();
     again.close();
     assert.equal(later?.roster_enabled, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("health sync receipts gain a metric on upgrade and fresh databases start with it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-receipt-metric-"));
+  const path = join(dir, "household.db");
+  const shape = (database: DatabaseSync) =>
+    (
+      database.prepare("PRAGMA table_info(health_sync_receipts)").all() as any[]
+    )
+      .filter((c) => c.pk > 0)
+      .sort((a, b) => a.pk - b.pk)
+      .map((c) => c.name);
+  try {
+    const fresh = new LocalSqlite(join(dir, "fresh.db"));
+    fresh.close();
+    const freshRaw = new DatabaseSync(join(dir, "fresh.db"));
+    assert.deepEqual(shape(freshRaw), ["user_id", "reading_id", "metric"]);
+    freshRaw.close();
+
+    // A database from before 0008 and 0014: weight-only receipts, no group_json.
+    const old = new DatabaseSync(path);
+    for (const file of [
+      "0002_scale_core.sql",
+      "0003_admin_sessions.sql",
+      "0004_health_sync.sql",
+      "0005_integrated_setup.sql",
+      "0006_firmware_observations.sql",
+      "0007_diagnostic_retention.sql",
+    ])
+      old.exec(
+        readFileSync(
+          new URL(`../../migrations/${file}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    old.exec(`
+    INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at)
+      VALUES(17,'Alex','ALX',180,40,0,80,1700000000);
+    INSERT INTO scales(id,label,model,mac,secret)
+      VALUES(1,'Test','WBS13','020000000013','0123456789abcdef');
+    INSERT INTO readings(id,scale_id,user_id,attribution,candidate_ids,attribstatus,
+      meastime,weight_value,weight_unit,measures_json,payload_hash,first_received_at,last_received_at)
+      VALUES(1,1,17,'device','[17]',0,1700000000,80000,-3,'[]','old',1700000000,1700000000);
+    INSERT INTO health_sync_receipts VALUES(17,1,1700000001);
+  `);
+    assert.deepEqual(shape(old), ["user_id", "reading_id"]);
+    old.close();
+    for (let open = 0; open < 2; open++) {
+      const store = new LocalSqlite(path);
+      store.close();
+      const upgraded = new DatabaseSync(path);
+      assert.deepEqual(shape(upgraded), ["user_id", "reading_id", "metric"]);
+      assert.deepEqual(
+        upgraded.prepare("SELECT * FROM health_sync_receipts").all().map((r) => ({ ...r })),
+        [
+          {
+            user_id: 17,
+            reading_id: 1,
+            metric: "weight_kg",
+            synced_at: 1700000001,
+          },
+        ],
+      );
+      upgraded.close();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
