@@ -267,10 +267,12 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       readings: {
         weight_kg: number;
         health_sync_acknowledged_at: string | null;
+        health_sync_acknowledged: Record<string, string>;
       }[];
     };
     assert.equal(namedData.user.id, 1);
     assert.equal(namedData.readings[0].weight_kg, 73.25);
+    assert.deepEqual(namedData.readings[0].health_sync_acknowledged, {});
     assert.equal(namedData.readings[0].health_sync_acknowledged_at, null);
     assert.equal(
       (
@@ -381,10 +383,23 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
         }),
         env,
       )
-    ).json()) as { readings: { health_sync_acknowledged_at: string | null }[] };
+    ).json()) as {
+      readings: {
+        health_sync_acknowledged_at: string | null;
+        health_sync_acknowledged: Record<string, string>;
+      }[];
+    };
+    assert.deepEqual(
+      Object.keys(afterAck.readings[0].health_sync_acknowledged).sort(),
+      ["bmi", "weight_kg"],
+    );
     assert.match(
-      afterAck.readings[0].health_sync_acknowledged_at ?? "",
+      afterAck.readings[0].health_sync_acknowledged.weight_kg,
       /^\d{4}-\d\d-\d\dT/,
+    );
+    assert.equal(
+      afterAck.readings[0].health_sync_acknowledged_at,
+      afterAck.readings[0].health_sync_acknowledged.weight_kg,
     );
     assert.equal(
       (
