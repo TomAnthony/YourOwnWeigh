@@ -692,7 +692,7 @@ export async function importStatements(
       receipts.push(
         db
           .prepare(
-            "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,synced_at) SELECT user_id,id,? FROM readings WHERE payload_hash=? AND user_id=?",
+            "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,metric,synced_at) SELECT user_id,id,'weight_kg',? FROM readings WHERE payload_hash=? AND user_id=?",
           )
           .bind(now, hash, userId),
       );

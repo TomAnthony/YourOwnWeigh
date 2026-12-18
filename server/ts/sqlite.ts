@@ -178,6 +178,21 @@ export class LocalSqlite {
         readFileSync(join(ROOT, "server/migrations/0015_oidc.sql"), "utf8"),
       );
     }
+    // 0004 and 0008 only ever create the weight-only shape; 0017 follows them.
+    if (
+      !(
+        this.database
+          .prepare("PRAGMA table_info(health_sync_receipts)")
+          .all() as Array<{ name: string }>
+      ).some((c) => c.name === "metric")
+    ) {
+      this.database.exec(
+        readFileSync(
+          join(ROOT, "server/migrations/0017_health_sync_metrics.sql"),
+          "utf8",
+        ),
+      );
+    }
   }
   private upgradeOlderDatabase(): void {
     const columns = (table: string): Set<string> =>

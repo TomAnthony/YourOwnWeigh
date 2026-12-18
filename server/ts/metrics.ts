@@ -172,6 +172,23 @@ export function namedMetrics(row: Record<string, any>): Record<string, number> {
     }),
   );
 }
+const HEALTH_SYNC_KEYS = [
+  "weight_kg",
+  "bmi",
+  "fat_ratio_pct",
+  "fat_free_mass_kg",
+] as const;
+/** Metrics a health-sync client can acknowledge, in the order `next` offers
+ * them. `type` is the Withings measure type of a received value; `bmi` has none
+ * because it is only ever calculated, so it is not part of `METRICS`. */
+export const HEALTH_SYNC_METRICS = HEALTH_SYNC_KEYS.map((key) => ({
+  key,
+  type: METRICS.find((m) => m.key === key)?.type,
+}));
+export type HealthSyncMetric = (typeof HEALTH_SYNC_KEYS)[number];
+export function isHealthSyncMetric(key: unknown): key is HealthSyncMetric {
+  return HEALTH_SYNC_KEYS.some((k) => k === key);
+}
 /** Metrics seen in readings: all, one person, or a set of people plus
  * (optionally) readings that no person owns yet. */
 export async function observedMetrics(

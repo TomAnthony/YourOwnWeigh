@@ -1719,7 +1719,7 @@ async function readingsApi(
     db,
     `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
     FROM readings r JOIN scales s ON s.id=r.scale_id
-    LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
+    LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id AND h.metric='weight_kg'
     WHERE r.user_id=? ${includeMetrics ? "" : "AND r.weight_value IS NOT NULL"} AND ${ordering}<?
     AND ${ordering}>=? AND (${ordering}<? OR (${ordering}=? AND r.id<?))
     ORDER BY ${readingOrder} LIMIT ?`,
@@ -1805,7 +1805,7 @@ async function healthSyncApi(
     if (!reading) return json({ error: "Unknown reading" }, 404);
     await run(
       db,
-      "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,synced_at) VALUES(?,?,?)",
+      "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,metric,synced_at) VALUES(?,?,'weight_kg',?)",
       userId,
       readingId,
       now(),
@@ -1823,7 +1823,7 @@ async function healthSyncApi(
   const row = await one<Row>(
     db,
     `SELECT r.*,s.label AS scale_label FROM readings r JOIN scales s ON s.id=r.scale_id
-    LEFT JOIN health_sync_receipts h ON h.user_id=? AND h.reading_id=r.id
+    LEFT JOIN health_sync_receipts h ON h.user_id=? AND h.reading_id=r.id AND h.metric='weight_kg'
     WHERE r.user_id=? AND r.weight_value IS NOT NULL AND h.reading_id IS NULL AND r.first_received_at>=? ORDER BY r.id ASC LIMIT 1`,
     userId,
     userId,
@@ -2799,7 +2799,7 @@ export async function handleApp(
       db,
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
       h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
-      LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
+      LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id AND h.metric='weight_kg'
       WHERE ${readingHasMetricSql(metric)}${account.all ? "" : account.userIds.length ? ` AND (r.user_id IS NULL OR r.user_id IN (${account.userIds.map(Number).join(",")}))` : " AND 0"}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
@@ -2840,7 +2840,7 @@ export async function handleApp(
       db,
       `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
       FROM readings r JOIN scales s ON s.id=r.scale_id
-      LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
+      LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id AND h.metric='weight_kg'
       WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder}`,
       id,
       ...(metric === 1 ? [] : [metric]),

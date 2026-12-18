@@ -439,7 +439,7 @@ test("Apple Health users choose whether the history is sent", async () => {
       .run();
     await h.db
       .prepare(
-        "INSERT INTO health_sync_receipts(user_id,reading_id,synced_at) VALUES(1,9,1)",
+        "INSERT INTO health_sync_receipts(user_id,reading_id,metric,synced_at) VALUES(1,9,'weight_kg',1)",
       )
       .run();
     const admin = await signIn(h.env);
