@@ -332,6 +332,35 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       ).status,
       200,
     );
+    // BMI has its own receipt and is still pending after the weight ack.
+    const bmiPending = (await (
+      await handleApp(
+        new Request(
+          "https://local.test/api/users/SAM/health-sync/next?since=1970-01-01&metrics=weight_kg,bmi",
+          { headers: healthAuth },
+        ),
+        env,
+      )
+    ).json()) as { reading: Record<string, unknown> };
+    assert.deepEqual(Object.keys(bmiPending.reading), [
+      "id",
+      "scale",
+      "bmi",
+      "date",
+      "time_quality",
+    ]);
+    assert.equal(
+      (
+        await handleApp(
+          new Request(
+            `https://local.test/api/users/sam/health-sync/ack?reading_id=${entry.reading.id}&metric=bmi`,
+            { method: "POST", headers: healthAuth },
+          ),
+          env,
+        )
+      ).status,
+      200,
+    );
     assert.doesNotMatch(await (await request("/")).text(), /Health Sync/);
     for (const path of ["/readings", "/users/1/readings"]) {
       const page = await (await request(path)).text();

@@ -25,7 +25,11 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-import { metricValue, validateStoredMetrics } from "./metrics.ts";
+import {
+  healthSyncValues,
+  metricValue,
+  validateStoredMetrics,
+} from "./metrics.ts";
 
 export type Measure = { type: number; value: number; unit: number };
 export type Group = { meastime: number; measures: Measure[] };
@@ -641,9 +645,10 @@ async function importHash(userId: number, meastime: number): Promise<string> {
   ).join("");
 }
 
-/** Insert statements for new groups. With `synced`, the receipts (to run
- * after the inserts) mark each weigh-in as already sent to Apple Health, for
- * histories the Withings app synced long ago. */
+/** Insert statements for new groups. `synced` means the history counts as
+ * already in Apple Health (the Withings app usually sent it there), so the
+ * Shortcut must not send it again. Each reading then also gets Health receipts,
+ * to run after the inserts. */
 export async function importStatements(
   db: D1Database,
   userId: number,
@@ -688,13 +693,20 @@ export async function importStatements(
           now,
         ),
     );
-    if (synced && weight)
+    // A receipt marks one metric of a reading as already in Apple Health,
+    // so list every metric this reading could offer.
+    // BMI needs a height: 100 cm is a stand-in to get BMI listed even if
+    // the person has none yet. Otherwise, setting a height later would
+    // send the BMI of the whole history. Only the metric names are used,
+    // never the values.
+    const metrics = synced ? Object.keys(healthSyncValues(row, 100)) : [];
+    if (metrics.length)
       receipts.push(
         db
           .prepare(
-            "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,metric,synced_at) SELECT user_id,id,'weight_kg',? FROM readings WHERE payload_hash=? AND user_id=?",
+            "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,metric,synced_at) SELECT r.user_id,r.id,m.value,? FROM readings r, json_each(?) m WHERE r.payload_hash=? AND r.user_id=?",
           )
-          .bind(now, hash, userId),
+          .bind(now, JSON.stringify(metrics), hash, userId),
       );
   }
   return { inserts, receipts };

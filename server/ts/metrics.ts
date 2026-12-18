@@ -189,6 +189,51 @@ export type HealthSyncMetric = (typeof HEALTH_SYNC_KEYS)[number];
 export function isHealthSyncMetric(key: unknown): key is HealthSyncMetric {
   return HEALTH_SYNC_KEYS.some((k) => k === key);
 }
+const FAT_MASS_TYPE = METRICS.find((m) => m.key === "fat_mass_kg")!.type;
+/** Body types a health-sync reading can hold: the offered measured ones, and
+ * fat mass the others are calculated from. */
+export const HEALTH_SYNC_BODY_TYPES = [
+  ...HEALTH_SYNC_METRICS.flatMap((m) =>
+    m.type !== undefined && m.key !== "weight_kg" ? [m.type] : [],
+  ),
+  FAT_MASS_TYPE,
+];
+const roundTo2 = (x: number) => Math.round(x * 100) / 100;
+/** The health-sync metrics a reading offers, as JSON numbers. Weight comes from
+ * the original weight columns; body fat and fat-free mass are the scale's own
+ * values (exactly one measure) or, when absent, calculated from a single fat
+ * mass and the weight, rounded to 2 decimals. BMI is weight / height squared
+ * (height in metres, the user's current profile height), rounded to 2 decimals,
+ * offered with a weight above zero and a height above zero. Nothing is stored. */
+export function healthSyncValues(
+  row: Record<string, any>,
+  heightCm?: number | null,
+): Partial<Record<HealthSyncMetric, number>> {
+  const named = namedMetrics(row);
+  const values: Partial<Record<HealthSyncMetric, number>> = {};
+  const weight =
+    row.weight_value != null
+      ? metricValue(Number(row.weight_value), Number(row.weight_unit))
+      : undefined;
+  const fatMass = named.fat_mass_kg;
+  const calculable =
+    weight !== undefined && weight > 0 && fatMass !== undefined;
+  for (const { key } of HEALTH_SYNC_METRICS) {
+    if (key === "weight_kg") {
+      if (weight !== undefined) values[key] = weight;
+    } else if (key === "bmi") {
+      const height = Number(heightCm);
+      if (weight !== undefined && weight > 0 && height > 0)
+        values[key] = roundTo2(weight / (height / 100) ** 2);
+    } else if (named[key] !== undefined) values[key] = named[key];
+    else if (calculable)
+      values[key] =
+        key === "fat_ratio_pct"
+          ? roundTo2((fatMass / weight) * 100)
+          : roundTo2(weight - fatMass);
+  }
+  return values;
+}
 /** Metrics seen in readings: all, one person, or a set of people plus
  * (optionally) readings that no person owns yet. */
 export async function observedMetrics(
