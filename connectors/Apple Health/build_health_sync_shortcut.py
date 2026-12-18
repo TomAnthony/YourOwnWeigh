@@ -139,7 +139,8 @@ def main() -> None:
     actions.extend([weight_action, date_action, id_action])
 
     # Never acknowledge a missing weight. The Health quantity below must remain
-    # a direct action-output reference; a token string writes 0 kg.
+    # a direct action-output reference; a token string writes 0 kg. The sample
+    # date is the opposite: Shortcuts reads it only as a text token.
     weight_present_group = uid()
     actions.append(action("conditional", GroupingIdentifier=weight_present_group,
                           WFControlFlowMode=0, WFCondition=100,
@@ -153,7 +154,7 @@ def main() -> None:
                           WFQuantitySampleQuantity={"Value": {
                               "Magnitude": output(weight, "Weight kg"), "Unit": "kg"},
                               "WFSerializationType": "WFQuantityFieldValue"},
-                          WFQuantitySampleDate=attachment(output(date_value, "Date"))))
+                          WFQuantitySampleDate=token_string([output(date_value, "Date")])))
 
     ack_url = token_string([output(host, "Server URL"), "/api/users/", output(user, "User ID or Short Name"),
                             "/health-sync/ack?reading_id=", output(reading_id, "Reading ID")])
