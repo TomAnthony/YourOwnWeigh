@@ -142,7 +142,11 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     localRoster: true,
     classicRoster: false,
     rechargeable: false,
-    screens: null,
+    // The screens confirmed on a Body+: weight trend, fat, water, bone,
+    // muscle. Weather and steps are listed for when the server sends their
+    // data; the scale skips them until then. BMI is the fixed first screen,
+    // listed as in the WBS04 entry.
+    screens: [6, 1, 14, 15, 16, 10, 2, 8],
     bodyTypes: true,
     // Confirmed on a factory-reset Body+ (#82).
     scaleSettings: SETUP_DEFAULTS,
