@@ -245,6 +245,18 @@ async function accountLinks(db: D1Database): Promise<Map<number, Set<number>>> {
     links.set(row.account_id, (links.get(row.account_id) ?? new Set()).add(row.user_id));
   return links;
 }
+/** Per-metric Health receipts of a reading `r` as a JSON object (metric -> synced_at),
+ * as a subquery so a reading with several receipts stays one row. */
+const HEALTH_SYNC_RECEIPTS_SQL =
+  "(SELECT json_group_object(h.metric,h.synced_at) FROM health_sync_receipts h WHERE h.user_id=r.user_id AND h.reading_id=r.id) AS health_sync_receipts, (SELECT u.height_cm FROM users u WHERE u.id=r.user_id) AS user_height_cm";
+/** ISO time of each Health receipt (metric -> time) of a reading row. */
+function healthSyncReceiptTimes(r: Row): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(parseJson(r.health_sync_receipts) ?? {}).map(
+      ([metric, at]) => [metric, new Date(Number(at) * 1000).toISOString()],
+    ),
+  );
+}
 async function scaleCount(db: D1Database): Promise<number> {
   return (
     (await one<{ count: number }>(db, "SELECT COUNT(*) AS count FROM scales"))
@@ -1721,9 +1733,8 @@ async function readingsApi(
     "(CASE WHEN r.time_quality='trusted' THEN r.meastime ELSE r.first_received_at END)";
   const matches = await rows(
     db,
-    `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
+    `SELECT r.*,s.label AS scale_label,${HEALTH_SYNC_RECEIPTS_SQL}
     FROM readings r JOIN scales s ON s.id=r.scale_id
-    LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id AND h.metric='weight_kg'
     WHERE r.user_id=? ${includeMetrics ? "" : "AND r.weight_value IS NOT NULL"} AND ${ordering}<?
     AND ${ordering}>=? AND (${ordering}<? OR (${ordering}=? AND r.id<?))
     ORDER BY ${readingOrder} LIMIT ?`,
@@ -1736,6 +1747,7 @@ async function readingsApi(
     limit + (includeMetrics ? 1 : 0),
   );
   const page = matches.slice(0, limit);
+  const receiptTimes = page.map(healthSyncReceiptTimes);
   const last = page.at(-1);
   return json({
     user,
@@ -1748,7 +1760,7 @@ async function readingsApi(
               : null,
         }
       : {}),
-    readings: page.map((r) => ({
+    readings: page.map((r, i) => ({
       id: r.id,
       scale: r.scale_label,
       meastime: r.meastime,
@@ -1777,9 +1789,8 @@ async function readingsApi(
       unit: r.weight_unit,
       attribution: r.attribution,
       candidate_ids: parseJson(r.candidate_ids),
-      health_sync_acknowledged_at: r.health_sync_acknowledged_at
-        ? new Date(Number(r.health_sync_acknowledged_at) * 1000).toISOString()
-        : null,
+      health_sync_acknowledged_at: receiptTimes[i].weight_kg ?? null,
+      health_sync_acknowledged: receiptTimes[i],
     })),
   });
 }
@@ -2900,8 +2911,8 @@ export async function handleApp(
     const readings = await rows(
       db,
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
-      h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
-      LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id AND h.metric='weight_kg'
+      ${HEALTH_SYNC_RECEIPTS_SQL} FROM readings r JOIN scales s ON s.id=r.scale_id
+      LEFT JOIN users u ON u.id=r.user_id
       WHERE ${readingHasMetricSql(metric)}${account.all ? "" : account.userIds.length ? ` AND (r.user_id IS NULL OR r.user_id IN (${account.userIds.map(Number).join(",")}))` : " AND 0"}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
@@ -2940,9 +2951,8 @@ export async function handleApp(
         ?.type ?? 1;
     const readings = await rows(
       db,
-      `SELECT r.*,s.label AS scale_label,h.synced_at AS health_sync_acknowledged_at
+      `SELECT r.*,s.label AS scale_label,${HEALTH_SYNC_RECEIPTS_SQL}
       FROM readings r JOIN scales s ON s.id=r.scale_id
-      LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id AND h.metric='weight_kg'
       WHERE r.user_id=? AND ${readingHasMetricSql(metric)} ORDER BY ${readingOrder}`,
       id,
       ...(metric === 1 ? [] : [metric]),
