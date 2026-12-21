@@ -376,11 +376,11 @@ export function userReadingsPage(
 function personFields(user: Row | null, t: Translate): string {
   const T = (key: MessageKey) => e(t(key));
   return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
-    <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" value="${e(user?.height_cm)}" required></label>
+    <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" min="80" max="250" value="${e(user?.height_cm)}" required></label>
     <label>${T("users.birthDate")}<input name="birth_date" type="date" value="${e(user?.birth_date)}"></label>
-    <label>${T("users.approxAge")}<input name="age_years" type="number" step="0.1" value="${e(user?.age_years)}"></label>
+    <label>${T("users.approxAge")}<input name="age_years" type="number" step="any" min="1" max="120" value="${e(user?.age_years)}"></label>
     <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
-    <label>${T("users.recognitionWeight")}<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${T("users.recognitionHint")}" required></label></div>`;
+    <label>${T("users.recognitionWeight")}<input name="reference_weight_kg" type="number" step="any" min="2" max="500" value="${e(user?.reference_weight_kg)}" title="${T("users.recognitionHint")}" required></label></div>`;
 }
 /** One person's screens on one scale: reorder by dragging the handle or with
  * the arrows, show or hide by ticking the box (app.js moves the row between

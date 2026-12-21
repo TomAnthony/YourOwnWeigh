@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
+import { translateMessage } from "../i18n.ts";
 
 test("one TypeScript app serves dashboard, readings API and scale sync with SQLite", async () => {
   const directory = mkdtempSync(join(tmpdir(), "yow-ts-test-"));
@@ -1074,6 +1075,21 @@ test("a WBS06 user limit counts seed people that were not imported", async () =>
       reference_weight_kg: "60",
       scales: "1",
     });
+    // Neither date of birth nor age: the notice names what is missing.
+    const noAge = await post("/users", { ...user("Ann"), age_years: "" });
+    assert.equal(
+      new URL(noAge.headers.get("location")!, "https://local.test").searchParams.get("notice"),
+      "Enter a date of birth or an age",
+    );
+    assert.equal(
+      translateMessage("Enter a date of birth or an age", "de"),
+      "Gib ein Geburtsdatum oder ein Alter an",
+    );
+    const tooShort = await post("/users", { ...user("Ann"), height_cm: "50" });
+    assert.equal(
+      new URL(tooShort.headers.get("location")!, "https://local.test").searchParams.get("notice"),
+      "Height must be between 80 and 250 cm",
+    );
     assert.equal((await post("/users", user("Alice"))).status, 303);
     const rejected = await post("/users", user("Bob"));
     assert.match(
