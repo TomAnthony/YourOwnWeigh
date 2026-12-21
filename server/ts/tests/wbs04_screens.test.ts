@@ -17,7 +17,7 @@ function capture(users: Record<string, unknown>[]) {
     format: "WBS06-Withings-readonly-baseline-v1",
     mac: MAC,
     ctp: { goff: 3600, dst: 0, ngoff: 3600 },
-    ind: { fm: 3, ws: 0, tmp: 11, w: 1 },
+    ind: { fm: 3, ws: 0, tmp: 11, w: 1, imt: 1, f: 0, g: 98097 },
     sp: { users },
   });
 }
@@ -119,7 +119,7 @@ async function harness(profile: () => string) {
         timeZone: "Europe/Berlin",
       })
     ).json()) as any;
-  const screens = async () => {
+  const open = async () => {
     const challenge = (await (
       await post("/once", { action: "get" })
     ).json()) as any;
@@ -133,7 +133,10 @@ async function harness(profile: () => string) {
       currentfw: "100",
     });
     assert.equal(opened.status, 200, await opened.clone().text());
-    const sessionid = ((await opened.json()) as any).body.sessionid;
+    return ((await opened.json()) as any).body;
+  };
+  const screens = async () => {
+    const sessionid = (await open()).sessionid;
     const r = await post("/v2/screen", { sessionid, action: "getbydeviceid" });
     assert.equal(r.status, 200, await r.clone().text());
     return ((await r.json()) as any).body.user.map((u: any) =>
@@ -143,6 +146,7 @@ async function harness(profile: () => string) {
   return {
     db,
     enroll,
+    open,
     screens,
     cleanup: () => {
       store.close();
@@ -182,6 +186,12 @@ test("WBS04 screens follow cs and fall back to weight when a baseline lacks it",
   try {
     const info = await h.enroll();
     assert.equal(info.migrationIncomplete, undefined, JSON.stringify(info));
+    const session = await h.open();
+    // An imported Body Cardio gets its own captured setup values back, so its
+    // local gravity stays.
+    assert.deepEqual(session.ind, {
+      stp: 0, fm: 3, ws: 0, tmp: 11, w: 1, imt: 1, f: 0, g: 98097,
+    });
     assert.deepEqual(await h.screens(), [[11, 3, 12, 6, 1]]);
     const setCs = async (value: unknown) => {
       const snapshot = JSON.parse(
