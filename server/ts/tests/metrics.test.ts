@@ -348,7 +348,10 @@ for (const model of ["WBS05", "WBS05S"]) test(`${model} imports local users, ser
       const response = await h.open();
       assert.equal(response.status, 200);
       const session = (await response.json() as any).body;
-      assert.deepEqual(session.ind, { stp: 0, fm: 3, ws: 0, tmp: 11, w: 1 });
+      assert.deepEqual(session.ind, {
+        stp: 0, fm: 3, ws: 0, tmp: 11, w: 1,
+        imt: 1, f: 0, g: 98067,
+      });
       assert.equal(session.sp.users[0].id, 17);
       assert.equal(session.sp.users[0].cs, "2,1");
       assert.equal(session.sp.users[0].wt, 80);
@@ -406,6 +409,57 @@ for (const model of ["WBS05", "WBS05S"]) test(`${model} imports local users, ser
     assert.equal((await h.post("/session", { sessionid: sid, action: "delete" })).status, 200);
   } finally {
     h.cleanup();
+  }
+});
+
+test("Body+ session sends the setup settings from its captured profile, or none when they are unusable", async () => {
+  const capture = (ind: unknown) =>
+    JSON.stringify({ format: "WBS06-Withings-readonly-baseline-v1", ind });
+  for (const [label, document, expected] of [
+    ["valid capture", capture({ imt: 1, f: 2, g: 98123 }), { imt: 1, f: 2, g: 98123 }],
+    ["capture without gravity", capture({ imt: 1, f: 0 }), null],
+    ["zero gravity", capture({ imt: 1, f: 0, g: 0 }), null],
+    ["implausible gravity", capture({ imt: 1, f: 0, g: 96000 }), null],
+    ["fractional imt", capture({ imt: 1.5, f: 0, g: 98067 }), null],
+    ["unreadable capture", "{", null],
+  ] as const) for (const model of ["WBS05", "WBS05S"]) {
+    const h = await harness(model);
+    try {
+      await h.db
+        .prepare(
+          "INSERT INTO reviewed_captures(scale_id,digest,document,captured_at) VALUES(?,?,?,?)",
+        )
+        .bind(h.scaleId, "digest", document, 1)
+        .run();
+      const session = (await (await h.open()).json() as any).body;
+      assert.deepEqual(
+        session.ind,
+        { stp: 0, fm: 3, ws: 0, tmp: 11, w: 1, ...(expected ?? {}) },
+        `${model} ${label}`,
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
+test("models without setup settings send none of imt, f or g even with a capture", async () => {
+  const document = JSON.stringify({ ind: { imt: 1, f: 0, g: 98097 } });
+  for (const model of ["WBS13"]) {
+    const h = await harness(model);
+    try {
+      await h.db
+        .prepare(
+          "INSERT INTO reviewed_captures(scale_id,digest,document,captured_at) VALUES(?,?,?,?)",
+        )
+        .bind(h.scaleId, "digest", document, 1)
+        .run();
+      const session = (await (await h.open()).json() as any).body;
+      for (const key of ["imt", "f", "g"])
+        assert.equal(key in session.ind, false, `${model} ${key}`);
+    } finally {
+      h.cleanup();
+    }
   }
 });
 
