@@ -113,7 +113,7 @@ The CI publishes these image tags:
 | Tag | Contents |
 | --- | --- |
 | `latest` | the latest release |
-| `0.6.0` | exactly this release, to pin a version |
+| `0.6.1` | exactly this release, to pin a version |
 | `0.6` | the latest patch release of 0.6 |
 | `edge` | the latest server or Docker change on `main`, for testing; may change any time |
 
