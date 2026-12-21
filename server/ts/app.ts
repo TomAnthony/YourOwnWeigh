@@ -893,21 +893,26 @@ function parsedUser(form: FormData): {
   const short = formText(form, "short_name").trim().toUpperCase();
   const height = Math.round(formNumber(form, "height_cm"));
   const dob = formText(form, "birth_date") || null;
+  // An empty age field reads as 0, so say which of the two is missing.
+  if (!dob && !formText(form, "age_years").trim())
+    throw new Error("Enter a date of birth or an age");
   const age = dob ? dateAge(dob) : formNumber(form, "age_years");
   const sex = formInteger(form, "sex");
   const weight = formNumber(form, "reference_weight_kg");
   const scales = form.getAll("scales").map((value) => Number(value));
+  // Each check names its field; the form shows the same bounds.
+  if (!name || name.length > 100)
+    throw new Error("Enter a name of up to 100 characters");
+  if (!SHORT.test(short))
+    throw new Error("Short name must be one to three letters or digits");
+  if (!(height >= 80 && height <= 250))
+    throw new Error("Height must be between 80 and 250 cm");
+  if (!(age >= 1 && age <= 120))
+    throw new Error("Age must be between 1 and 120 years");
+  if (!(weight >= 2 && weight <= 500))
+    throw new Error("Recognition weight must be between 2 and 500 kg");
   if (
-    !name ||
-    name.length > 100 ||
-    !SHORT.test(short) ||
-    height < 80 ||
-    height > 250 ||
-    age < 1 ||
-    age > 120 ||
     ![0, 1].includes(sex) ||
-    weight < 2 ||
-    weight > 500 ||
     scales.some((id) => !Number.isInteger(id) || id < 1)
   )
     throw new Error("Invalid profile fields");
