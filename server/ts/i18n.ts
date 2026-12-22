@@ -235,6 +235,11 @@ const en = {
   "users.male": "Male",
   "users.female": "Female",
   "users.recognitionWeight": "Recognition Weight",
+  "users.bodyType": "Body Type",
+  "users.bodyTypeStandard": "Standard",
+  "users.bodyTypeAthlete": "Athlete",
+  "users.bodyTypeHint":
+    "Body type: {scales} uses it to calculate body fat. “Athlete” is for people who train a lot and only has an effect from age 17. The scale picks up changes at its next weigh-in and uses them from the one after.",
   "users.stone": "Stone",
   "users.pounds": "Pounds",
   "users.recognitionHint":
@@ -1152,6 +1157,11 @@ const de: Record<MessageKey, string> = {
   "users.male": "Männlich",
   "users.female": "Weiblich",
   "users.recognitionWeight": "Erkennungsgewicht",
+  "users.bodyType": "Körpertyp",
+  "users.bodyTypeStandard": "Standard",
+  "users.bodyTypeAthlete": "Sportler",
+  "users.bodyTypeHint":
+    "Körpertyp: Damit berechnet {scales} das Körperfett. „Sportler“ passt für Leute, die viel trainieren, und wirkt erst ab 17 Jahren. Die Waage übernimmt Änderungen beim nächsten Wiegen und nutzt sie ab dem übernächsten.",
   "users.stone": "Stone",
   "users.pounds": "Pfund",
   "users.recognitionHint":

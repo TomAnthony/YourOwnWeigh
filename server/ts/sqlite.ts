@@ -240,6 +240,10 @@ export class LocalSqlite {
     }
     if (!columns("users").has("birth_date"))
       this.database.exec("ALTER TABLE users ADD COLUMN birth_date TEXT");
+    if (!columns("users").has("body_type"))
+      this.database.exec(
+        readFileSync(join(ROOT, "server/migrations/0016_body_type.sql"), "utf8"),
+      );
     if (!columns("users").has("reference_weight_at"))
       this.database.exec(
         readFileSync(
