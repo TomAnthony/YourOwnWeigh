@@ -324,6 +324,39 @@ test("the Sync API follows the account: own people only, administrators and read
   }
 });
 
+test("the scales list reports firmware, battery and last sync, limited to the account's people", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user" }, "/admin");
+    await h.db.prepare("UPDATE scales SET firmware_version=1181,battery_level=73,last_session_at=1793000000 WHERE id=1").run();
+    await h.db
+      .prepare("INSERT INTO scales(id,label,model,mac,secret) VALUES(2,'Hallway','WBS04','020000000004','fedcba9876543210')")
+      .run();
+    await h.db.prepare("INSERT INTO scale_users(scale_id,user_id,rank) VALUES(1,1,0),(1,2,1),(2,2,0)").run();
+    const get = (user: string, password: string) =>
+      handleApp(
+        new Request(`${ORIGIN}/api/scales`, {
+          headers: { Authorization: `Basic ${btoa(`${user}:${password}`)}` },
+        }),
+        h.env,
+      );
+    const bathroom = { id: 1, name: "Bathroom", model: "WBS03", firmware_version: 1181, battery_pct: 73, last_sync_at: "2026-10-26T07:33:20.000Z" };
+    const hallway = { id: 2, name: "Hallway", model: "WBS04", firmware_version: null, battery_pct: null, last_sync_at: null };
+    // The exact shape: no MAC address, secret or other settings.
+    assert.deepEqual(await (await get("reader", PASSWORD)).json(), { scales: [bathroom, hallway] });
+    assert.deepEqual(await (await get("owner", PASSWORD)).json(), { scales: [bathroom, hallway] });
+    assert.deepEqual(await (await get("jane", "jane-password-1")).json(), { scales: [bathroom] });
+    await h.db.prepare("DELETE FROM account_users").run();
+    assert.deepEqual(await (await get("jane", "jane-password-1")).json(), { scales: [] });
+    assert.equal((await get("jane", "wrong-password")).status, 401);
+    // A browser session alone does not open the Sync API.
+    assert.equal((await admin.call("/api/scales")).status, 401);
+  } finally {
+    h.close();
+  }
+});
+
 test("the dashboard names scales whenever the household has several, for every role", async () => {
   const h = await household();
   try {

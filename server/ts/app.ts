@@ -76,6 +76,7 @@ import {
 } from "./webhooks.ts";
 import {
   accountPage,
+  batteryOf,
   dashboardPage,
   syncTokenPage,
   escapeHtml,
@@ -2285,6 +2286,27 @@ export async function handleApp(
           `SELECT id,name,short_name FROM users WHERE active=1${scope.all ? "" : ` AND id IN (${scope.userIds.map(Number).join(",") || "NULL"})`} ORDER BY id`,
         )
       ).map((u) => ({ id: u.id, name: u.name, short_name: u.short_name })),
+    });
+  }
+  if (path === "/api/scales" && method === "GET") {
+    const scope = await readingsScope(db, request);
+    if (!scope) return readingsUnauthorized();
+    return json({
+      scales: (
+        await rows(
+          db,
+          `SELECT id,label,model,firmware_version,battery_level,last_session_at FROM scales${scope.all ? "" : ` WHERE id IN (SELECT scale_id FROM scale_users WHERE user_id IN (${scope.userIds.map(Number).join(",") || "NULL"}))`} ORDER BY id`,
+        )
+      ).map((s) => ({
+        id: s.id,
+        name: s.label,
+        model: s.model,
+        firmware_version: s.firmware_version ?? null,
+        battery_pct: batteryOf(s),
+        last_sync_at: s.last_session_at
+          ? new Date(Number(s.last_session_at) * 1000).toISOString()
+          : null,
+      })),
     });
   }
   const api = /^\/api\/users\/(\d+|[A-Za-z]{3})\/(weights|readings)$/.exec(
