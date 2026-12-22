@@ -272,6 +272,8 @@ const en = {
   "users.screensMoveUp": "Move {screen} Up",
   "users.screensMoveDown": "Move {screen} Down",
   "users.screensDrag": "Drag {screen}",
+  "users.screensCompositionHint":
+    "Keep at least one of Body Fat, Body Water, Bone Mass or Muscle Mass. Without them, this scale only records weight.",
   "users.screensHint":
     "Turning a screen off can also turn off its measurement, for example heart rate. The scale picks up changes at its next weigh-in and shows them from the one after.",
   "common.save": "Save",
@@ -1195,6 +1197,8 @@ const de: Record<MessageKey, string> = {
   "users.screensMoveUp": "{screen} nach oben",
   "users.screensMoveDown": "{screen} nach unten",
   "users.screensDrag": "{screen} ziehen",
+  "users.screensCompositionHint":
+    "Lass mindestens einen dieser Bildschirme an: Körperfett, Körperwasser, Knochenmasse oder Muskelmasse. Sonst erfasst diese Waage nur das Gewicht.",
   "users.screensHint":
     "Ein abgewählter Bildschirm kann auch seine Messung abschalten, zum Beispiel die Herzfrequenz. Die Waage holt Änderungen beim nächsten Wiegen ab und zeigt sie ab dem übernächsten.",
   "common.save": "Speichern",

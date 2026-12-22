@@ -14,6 +14,7 @@ import {
   shownScreens,
 } from "../screens.ts";
 import { translator } from "../i18n.ts";
+import { usersPage } from "../ui.ts";
 
 const SEED = [
   { id: 17, sn: "IMP", fn: "Imported", cs: "11,3,12,6,1", fm: 131 },
@@ -428,4 +429,28 @@ test("a local roster offers no screen choice to people without body composition"
       rmSync(dir, { recursive: true, force: true });
     }
   }
+});
+
+test("the screen choice warns about losing body composition only on models that need a screen for it", () => {
+  const page = (model: string, language: "en" | "de") =>
+    usersPage(
+      [{ id: 17, name: "Imported", short_name: "IMP", active: 1 }],
+      [{ id: 1, label: "Bathroom", model }],
+      new Map([[17, new Set([1])]]),
+      "csrf",
+      undefined,
+      undefined,
+      undefined,
+      language,
+      new Map([[17, new Map([[1, { fixed: 2, shown: [1], hidden: [6] }]])]]),
+    );
+  const english = /Keep at least one of Body Fat, Body Water, Bone Mass or Muscle Mass\./;
+  const german =
+    /Lass mindestens einen dieser Bildschirme an: Körperfett, Körperwasser, Knochenmasse oder Muskelmasse\./;
+  assert.match(page("WBS05", "en"), english);
+  assert.match(page("WBS05", "de"), german);
+  // Same editor, no warning.
+  assert.match(page("WBS04", "en"), /Screens On Bathroom/);
+  assert.doesNotMatch(page("WBS04", "en"), english);
+  assert.doesNotMatch(page("WBS04", "de"), german);
 });
