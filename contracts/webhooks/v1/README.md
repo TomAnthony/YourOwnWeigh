@@ -32,6 +32,8 @@ URL first. Saving an empty field turns the webhook off.
 | `reading.assigned` | An unassigned reading is assigned to a user on the Readings page, also by naming a scale user there | That user |
 | `test` | **Send Test** is pressed on the Admin page | `null` |
 
+Importing a person's Withings data export or a backup sends nothing.
+
 Receivers should ignore events they do not know and tolerate new fields.
 `version` changes only for incompatible changes.
 
