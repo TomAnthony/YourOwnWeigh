@@ -188,11 +188,11 @@ export function settingsWorkspace(
           `<option value="${v}"${v === selected ? " selected" : ""}>${e(l)}</option>`,
       )
       .join("");
-  return `<section class="page-heading"><h1>${T("nav.settings")}</h1></section><div class="firmware-grid"><section><h2>${e(t("settings.display"))}</h2><form action="/preferences" method="post">${hidden(csrf)}<label>${e(t("settings.weightUnit"))}<select name="weight_unit">${options(
+  return `<section class="page-heading"><h1>${T("nav.settings")}</h1></section><div class="firmware-grid"><section><h2>${e(t("settings.display"))}</h2><form action="/preferences" method="post">${hidden(csrf)}<label>${e(t("settings.units"))}<select name="weight_unit">${options(
     [
-      ["kg", t("settings.unit.kg")],
-      ["lb", t("settings.unit.lb")],
-      ["st", t("settings.unit.st")],
+      ["kg", t("settings.units.kg")],
+      ["lb", t("settings.units.lb")],
+      ["st", t("settings.units.st")],
     ],
     unit,
   )}</select></label><label>${e(t("settings.language"))}<select name="language">${options(

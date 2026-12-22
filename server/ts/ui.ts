@@ -3,7 +3,7 @@ import { scaleModel } from "./models.ts";
 import { METRICS, hasValue, storedMeasures, type Metric } from "./metrics.ts";
 import { readingCandidateIds } from "./recognition.ts";
 import { screenName, type ScreenChoice } from "./screens.ts";
-import { kgToPounds, kgToStone } from "./units.ts";
+import { cmToFeet, kgToPounds, kgToStone } from "./units.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import {
   LOCALES,
@@ -119,6 +119,13 @@ export function weightLabel(
   }
   return `${decimal(kg, 2, language)} kg`;
 }
+/** The Units setting (kg, lb or st) also decides how heights are shown. */
+const metricHeights = (unit: string) => unit !== "lb" && unit !== "st";
+export function heightLabel(cm: unknown, unit: string): string {
+  if (metricHeights(unit)) return `${Math.round(n(cm))} cm`;
+  const { feet, inches } = cmToFeet(n(cm));
+  return `${feet}′${inches}″`;
+}
 function metricPicker(
   metrics: Metric[],
   selected: number,
@@ -139,11 +146,11 @@ function metricPicker(
 function metricLabel(
   row: Row,
   type: number,
-  weightUnit: string,
+  unit: string,
   language: Language = "en",
 ): string {
   const t = translator(language);
-  if (type === 1) return weightLabel(row, weightUnit, language);
+  if (type === 1) return weightLabel(row, unit, language);
   const matches = storedMeasures(row).filter(
     (m) => m.type === type && hasValue(m),
   );
@@ -155,7 +162,7 @@ function metricLabel(
         metric.unit === "kg"
           ? weightLabel(
               { weight_value: m.value, weight_unit: m.unit },
-              weightUnit,
+              unit,
               language,
             )
           : `${new Intl.NumberFormat(LOCALES[language], { maximumFractionDigits: 2 }).format(m.value * 10 ** m.unit)}${metric.unit === "index" ? "" : ` ${e(metricUnit(metric, t))}`}`;
@@ -297,14 +304,14 @@ function nameScaleUserDialog(
   ids: number[],
   csrf: string,
   t: Translate,
-  weightUnit = "kg",
+  unit = "kg",
 ): string {
   const T = (key: MessageKey) => e(t(key));
   return `<dialog id="name-scale-user-${e(reading.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("readings.nameScaleUser")}</h2>
     <p>${T("readings.nameScaleUserIntro")} <code>${e(ids.join(", "))}</code></p>
     <form action="/readings/${e(reading.id)}/name-scale-user" method="post">${hidden(csrf)}
       ${ids.length > 1 ? `<label>${T("readings.scaleId")}<select name="candidate_id">${ids.map((id) => option(id, String(id), "")).join("")}</select></label>` : `<input type="hidden" name="candidate_id" value="${e(ids[0])}">`}
-      ${personFields({ reference_weight_kg: readingWeightKg(reading) }, t, weightUnit)}
+      ${personFields({ reference_weight_kg: readingWeightKg(reading) }, t, unit)}
       <div class="dialog-actions"><button>${T("readings.saveAndAssign")}</button><button class="secondary" type="button" data-close-dialog>${T("common.cancel")}</button></div>
     </form></dialog>`;
 }
@@ -374,6 +381,17 @@ export function userReadingsPage(
         : `<p class="empty">${T("userReadings.none")}</p>`
     }</section>`;
 }
+/** Height in the chosen unit. Feet and inches are rounded, so the form also
+ * carries the stored centimetres: saving it unchanged must not move the height. */
+function heightField(user: Row | null, unit: string, t: Translate): string {
+  const T = (key: MessageKey) => e(t(key));
+  const stored = user?.height_cm;
+  if (metricHeights(unit))
+    return `<label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" min="80" max="250" value="${e(stored)}" required></label>`;
+  const known = stored != null;
+  const { feet, inches } = cmToFeet(n(stored));
+  return `<label>${T("users.height")}<span class="field-pair"><input name="height_ft" type="number" step="1" min="2" max="8" value="${known ? feet : ""}" aria-label="${T("users.feet")}" required>′<input name="height_in" type="number" step="1" min="0" max="11" value="${known ? inches : ""}" aria-label="${T("users.inches")}" required>″</span></label><input type="hidden" name="height_stored_cm" value="${e(stored)}">`;
+}
 /** Recognition weight in the chosen unit. Pounds are rounded, so the form also
  * carries the stored kilograms: saving it unchanged must not move the weight. */
 function weightField(user: Row | null, unit: string, t: Translate): string {
@@ -390,18 +408,14 @@ function weightField(user: Row | null, unit: string, t: Translate): string {
   const { stone, pounds } = kgToStone(n(stored));
   return `<label>${label}<span class="field-pair"><input name="reference_weight_st" type="number" step="1" min="0" max="78" value="${known ? stone : ""}" aria-label="${T("users.stone")}" title="${title}" required>st<input name="reference_weight_lb" type="number" step="0.1" min="0" max="13.9" value="${known ? pounds.toFixed(1) : ""}" aria-label="${T("users.pounds")}" required>lb</span></label>${original}`;
 }
-function personFields(
-  user: Row | null,
-  t: Translate,
-  weightUnit = "kg",
-): string {
+function personFields(user: Row | null, t: Translate, unit = "kg"): string {
   const T = (key: MessageKey) => e(t(key));
   return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
-    <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" min="80" max="250" value="${e(user?.height_cm)}" required></label>
+    ${heightField(user, unit, t)}
     <label>${T("users.birthDate")}<input name="birth_date" type="date" value="${e(user?.birth_date)}"></label>
     <label>${T("users.approxAge")}<input name="age_years" type="number" step="any" min="1" max="120" value="${e(user?.age_years)}"></label>
     <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
-    ${weightField(user, weightUnit, t)}</div>`;
+    ${weightField(user, unit, t)}</div>`;
 }
 /** One person's screens on one scale: reorder by dragging the handle or with
  * the arrows, show or hide by ticking the box (app.js moves the row between
@@ -435,11 +449,11 @@ function userFields(
   scales: Row[],
   members: Set<number>,
   t: Translate,
-  weightUnit = "kg",
+  unit = "kg",
   screens?: Map<number, ScreenChoice>,
 ): string {
   const T = (key: MessageKey) => e(t(key));
-  return `${personFields(user, t, weightUnit)}
+  return `${personFields(user, t, unit)}
     ${
       severalScales(scales.length)
         ? `<fieldset><legend>${T("nav.scales")}</legend>${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</fieldset>`
@@ -476,7 +490,7 @@ export function usersPage(
   language: Language = "en",
   /** Per user and scale, the screens that person can reorder there. */
   screens: Map<number, Map<number, ScreenChoice>> = new Map(),
-  weightUnit = "kg",
+  unit = "kg",
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
@@ -497,7 +511,7 @@ export function usersPage(
       .map(
         (
           u,
-        ) => `<tr><td>${e(u.name)}</td><td>${e(u.short_name)}</td><td>${Math.round(n(u.height_cm))} cm</td><td>${e(u.birth_date || u.age_years)}</td><td>${u.sex === 0 ? T("users.male") : T("users.female")}</td>
+        ) => `<tr><td>${e(u.name)}</td><td>${e(u.short_name)}</td><td>${heightLabel(u.height_cm, unit)}</td><td>${e(u.birth_date || u.age_years)}</td><td>${u.sex === 0 ? T("users.male") : T("users.female")}</td>
       ${
         showScales
           ? `<td>${scales
@@ -513,13 +527,13 @@ export function usersPage(
     <dialog id="import-users-dialog"${importScaleId ? " data-auto-open" : ""}><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("users.importWithings")}</h2>
       <p>${T("users.importIntro")}</p>
       ${fetchMode ? `<form action="/users/fetch-withings" method="post">${hidden(csrf)}<label>${T("dashboard.scale")}<select name="scale_id" required><option value="">${T("users.chooseScale")}</option>${scales.map((s) => option(s.id, s.label, importScaleId ?? (scales.length === 1 ? scales[0].id : ""))).join("")}</select></label><button>${T("users.fetch")}</button></form>` : `<p>${T("users.importUnavailable")}</p>`}</dialog>
-    <dialog id="add-user-dialog"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("users.add")}</h2><form action="/users" method="post">${hidden(csrf)}${userFields(null, scales, new Set(), t, weightUnit)}<button>${T("users.save")}</button></form></dialog>
+    <dialog id="add-user-dialog"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${T("users.add")}</h2><form action="/users" method="post">${hidden(csrf)}${userFields(null, scales, new Set(), t, unit)}<button>${T("users.save")}</button></form></dialog>
     ${users
       .map(
         (
           u,
         ) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2>
-      <form action="/users/${e(u.id)}" method="post">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), t, weightUnit, screens.get(u.id))}<div class="dialog-actions"><button>${T("users.save")}</button></div></form>
+      <form action="/users/${e(u.id)}" method="post">${hidden(csrf)}${userFields(u, scales, memberships.get(u.id) ?? new Set(), t, unit, screens.get(u.id))}<div class="dialog-actions"><button>${T("users.save")}</button></div></form>
       <div class="dialog-actions"><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="retire"><button class="secondary">${T("users.retire")}</button></form>
       <form action="/users/${e(u.id)}/delete" method="post" data-confirm="${T("users.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("users.delete")}</button></form></div></dialog>`,
       )

@@ -38,7 +38,7 @@ import {
   screenIds,
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
-import { kgToPounds, poundsToKg } from "./units.ts";
+import { cmToFeet, feetToCm, kgToPounds, poundsToKg } from "./units.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -902,6 +902,18 @@ function recognitionWeight(form: FormData): number {
   const stored = Number(formText(form, "reference_weight_stored_kg"));
   return stored > 0 && kgToPounds(stored) === kgToPounds(kg) ? stored : kg;
 }
+/** The height in centimetres, whichever unit the form was shown in. */
+function personHeight(form: FormData): number {
+  if (!form.has("height_ft")) return Math.round(formNumber(form, "height_cm"));
+  const feet = formPart(form, "height_ft", 10);
+  const inches = formPart(form, "height_in", 12);
+  // An untouched field keeps the stored height: an inch covers several of them.
+  const stored = Number(formText(form, "height_stored_cm"));
+  const shown = cmToFeet(stored);
+  return stored > 0 && shown.feet === feet && shown.inches === inches
+    ? Math.round(stored)
+    : feetToCm(feet, inches);
+}
 function parsedUser(form: FormData): {
   name: string;
   short: string;
@@ -914,7 +926,7 @@ function parsedUser(form: FormData): {
 } {
   const name = formText(form, "name").trim();
   const short = formText(form, "short_name").trim().toUpperCase();
-  const height = Math.round(formNumber(form, "height_cm"));
+  const height = personHeight(form);
   const dob = formText(form, "birth_date") || null;
   // An empty age field reads as 0, so say which of the two is missing.
   if (!dob && !formText(form, "age_years").trim())
