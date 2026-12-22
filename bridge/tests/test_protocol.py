@@ -673,7 +673,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["unset"])
 
     async def test_ws50_unconfigured_wifi_accepts_the_stock_serial_reply(self):
-        for firmware in (1721, 1023):
+        for firmware in (1721, 1023, 1024):
             with self.subTest(firmware=firmware):
                 transport = MockTransport("WBS03")
                 frame = probe("WBS03", name="Withings WS50", boot=12, firmware=firmware)

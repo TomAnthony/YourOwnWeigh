@@ -108,7 +108,7 @@ class Commands(unittest.IsolatedAsyncioTestCase):
             )
         )
         identity = await self.connect_demo("WBS02")
-        self.assertEqual(identity["firmwareVersion"], 1023)
+        self.assertEqual(identity["firmwareVersion"], 1024)
 
     async def test_all_registry_models_simulate_recognised_identities(self):
         from yow_bridge.models.registry import MODELS

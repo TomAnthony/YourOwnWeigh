@@ -40,7 +40,7 @@ The below models are currently supported. Pull Requests to add more models are v
 | Body+ | **WBS05S** | v171 | v100 | [Ensmer](https://github.com/Ensmer) | |
 | Body Cardio | **WBS04** | v2231 | v101 | [KindOfNerdy](https://github.com/KindOfNerdy) | |
 | Wireless Scale | **WBS03**<br>**(WS‑30)** | v921 | v102 | | HTTP only scale sync. |
-| Smart Body Analyzer | **WBS02**<br>**(WS‑50)** | v1721 | v1023 | [ionothanus](https://github.com/ionothanus) & [pufnstuf](https://github.com/pufnstuf) | HTTP only scale sync. |
+| Smart Body Analyzer | **WBS02**<br>**(WS‑50)** | v1721 | v1024 | [ionothanus](https://github.com/ionothanus) & [pufnstuf](https://github.com/pufnstuf) | HTTP only scale sync. |
 
 You can check your model under the batteries. Not all models with the same name (e.g. "Body Smart") are equivalent to one another, so please check the actual model number.
 

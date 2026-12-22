@@ -46,7 +46,8 @@ PROFILES = {
         maxSize=0xE0000,
     ),
     "WBS02": dict(
-        version=1023,
+        version=1024,
+        releaseStatus="candidate",
         stockVersion=1721,
         bootloader=12,
         sourceSize=752448,
@@ -54,7 +55,7 @@ PROFILES = {
         expansionAt=0x755DC,
         expansionSize=4096,
         sourceSha256="4aa0d7548c5e093c1740b28101686908f6005d038f4b11a213595704bb690d86",
-        outputSha256="3ed6bcf5d282f84d022644a21d78f577650bd55e9f354607fcdcd5d3938dff4e",
+        outputSha256="3d9680b36a7b98184a832876fcfdf14c114ea545fcc28e23d5c4132220da8f14",
         url="http://cdnfw.withings.net/wbs02/wbs02_1721_qrH14m.bin",
         ownerProtocol=2,
         hostLimit=59,

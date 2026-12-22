@@ -15,6 +15,9 @@ analysis of the hash-pinned stock image:
 - The URL builder's HTTPS format literal at 0x26d64 is redirected to the
   existing HTTP format at 0x6fc02, overriding native TLS requests for this
   HTTP-only owner firmware without changing endpoint paths.
+- The string copy at 0x27c6c that closes the weight group of an upload is
+  redirected to a hook that first appends body fat, fat mass and fat-free mass
+  from the scale's own routine.
 - Replies use RESET_TX 0x1e121 and FRAG_SEND 0x55b47(ctx+0x200, frame, len).
 """
 from __future__ import annotations
@@ -30,13 +33,13 @@ from pathlib import Path
 
 CDN = "http://cdnfw.withings.net/wbs02/wbs02_1721_qrH14m.bin"
 SOURCE_HASH = "4aa0d7548c5e093c1740b28101686908f6005d038f4b11a213595704bb690d86"
-OUTPUT_HASH = "3ed6bcf5d282f84d022644a21d78f577650bd55e9f354607fcdcd5d3938dff4e"
+OUTPUT_HASH = "3d9680b36a7b98184a832876fcfdf14c114ea545fcc28e23d5c4132220da8f14"
 SOURCE_SHA1 = "6f3af68e8a9b063322eb0ff45245fa2e8c5357bc"
 SOURCE_SIZE = 752_448
 # Keep owner versions below stock so they follow the existing two-slot update
 # convention. Actual WS-50 recovery/slot selection is not hardware-qualified.
-VERSION = 1023
-SOURCE_VERSIONS = [1721, 1023]
+VERSION = 1024
+SOURCE_VERSIONS = [1721, 1023, 1024]
 FACE = Path(__file__).with_name("startup_face_37x26.bin")
 FACE_HASH = "dbdadf39ed8c6ad8f0b5abe8dfcb8ff79626dda8925091f20cee603e4e2b23a8"
 HELLO_HASH = "58e2390d0f826fd2dbe96887e2583b5083c425bb280ba958f0d25bf82716c059"
@@ -56,12 +59,14 @@ APP_END = 0x755DC
 DISPATCH_FALLTHROUGH = 0x1E746       # bl #0x1efa4 (preimage 00f02dfc)
 URL_HOST_COPY = 0x26CD8               # bl #0x631e6 (preimage 3cf085fa)
 DNS_HOST_GET = 0x1EEEC                # bl #0x2a928 (default-bank getter)
+MEASURE_CLOSE = 0x27C6C               # bl #0x631e6 (preimage 3bf0bbfa)
 URL_SCHEME_LITERAL = 0x26D64          # URL builder's "https://%s/%s" pointer
 HTTP_URL_FORMAT = 0x6FC02             # existing "http://%s/%s" format
 
 DISPATCH_PREIMAGE = bytes.fromhex("00f02dfc")       # bl 0x1efa4 at 0x1e746
 URL_HOST_COPY_PREIMAGE = bytes.fromhex("3cf085fa")  # bl 0x631e6 at 0x26cd8
 DNS_HOST_GET_PREIMAGE = bytes.fromhex("0bf01cfd")
+MEASURE_CLOSE_PREIMAGE = bytes.fromhex("3bf0bbfa")  # bl 0x631e6 at 0x27c6c
 URL_SCHEME_PREIMAGE = bytes.fromhex("91f80600")
 
 SOURCE_C = Path(__file__).with_name("owner_patch.c")
@@ -134,6 +139,8 @@ def source_bytes(path: Path | None) -> bytes:
         raise ValueError("WS-50 URL host-copy preimage differs")
     if b[va2off(DNS_HOST_GET):va2off(DNS_HOST_GET) + 4] != DNS_HOST_GET_PREIMAGE:
         raise ValueError("WS-50 DNS host-get preimage differs")
+    if b[va2off(MEASURE_CLOSE):va2off(MEASURE_CLOSE) + 4] != MEASURE_CLOSE_PREIMAGE:
+        raise ValueError("WS-50 measurement-group preimage differs")
     if b[va2off(URL_SCHEME_LITERAL):va2off(URL_SCHEME_LITERAL) + 4] != URL_SCHEME_PREIMAGE:
         raise ValueError("WS-50 URL scheme preimage differs")
     if sha(b[HELLO_OFFSET:HELLO_OFFSET + BITMAP_SIZE]) != HELLO_HASH or \
@@ -173,7 +180,8 @@ def elf_text_and_symbols(path: Path) -> tuple[bytes, dict[str, int]]:
             if index == code_idx and name:
                 symbols[cstring(strings, name)] = value & ~1
     if any(name not in symbols for name in (
-        "owner_wpp_dispatch", "owner_url_target_copy", "owner_target_read"
+        "owner_wpp_dispatch", "owner_url_target_copy", "owner_target_read",
+        "owner_measure_close"
     )):
         raise ValueError("compiled owner entry points missing")
     return code, symbols
@@ -241,6 +249,7 @@ def build(stock: bytes) -> tuple[bytes, dict]:
     dispatch_va = CODE_VA + symbols["owner_wpp_dispatch"]
     url_va = CODE_VA + symbols["owner_url_target_copy"]
     dns_va = CODE_VA + symbols["owner_target_read"]
+    measure_va = CODE_VA + symbols["owner_measure_close"]
     # Hook 1: unknown-command handler call -> owner dispatcher (BL32).
     result[va2off(DISPATCH_FALLTHROUGH):va2off(DISPATCH_FALLTHROUGH) + 4] = \
         thumb_bl(DISPATCH_FALLTHROUGH, dispatch_va)
@@ -250,6 +259,9 @@ def build(stock: bytes) -> tuple[bytes, dict]:
     # Hook 3: setup DNS lookup must use the same persisted hostname as HTTP.
     result[va2off(DNS_HOST_GET):va2off(DNS_HOST_GET) + 4] = \
         thumb_bl(DNS_HOST_GET, dns_va)
+    # Hook 4: end of the weight group -> body composition, then the stock end.
+    result[va2off(MEASURE_CLOSE):va2off(MEASURE_CLOSE) + 4] = \
+        thumb_bl(MEASURE_CLOSE, measure_va)
     # The startup renderer passes 37x26 for the same bitmap layout as WS-30.
     result[HELLO_OFFSET:HELLO_OFFSET + BITMAP_SIZE] = face
     put32(result, 0, len(result))
@@ -291,7 +303,8 @@ def build(stock: bytes) -> tuple[bytes, dict]:
                 "sourceSha256": SOURCE_HASH,
                 "codeSize": len(code),
                 "ownerCommandAddress": hex(dispatch_va), "ownerUrlAddress": hex(url_va),
-                "ownerDnsAddress": hex(dns_va)}
+                "ownerDnsAddress": hex(dns_va),
+                "ownerMeasureAddress": hex(measure_va)}
     if "owner_reply_read" in symbols:
         metadata["ownerReplyCallbacks"] = {
             name: hex(CODE_VA + symbols[name])
