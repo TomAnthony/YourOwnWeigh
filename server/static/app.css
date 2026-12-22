@@ -343,6 +343,16 @@ details > summary {
 .device-grid label {
   max-width: none;
 }
+.field-pair {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 400;
+}
+.field-pair input {
+  width: 5rem;
+  font-weight: 600;
+}
 .inline-form {
   display: flex;
   align-items: center;

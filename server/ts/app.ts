@@ -38,6 +38,7 @@ import {
   screenIds,
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
+import { kgToPounds, poundsToKg } from "./units.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -346,6 +347,14 @@ function formInteger(form: FormData, key: string, fallback?: number): number {
 function formNumber(form: FormData, key: string): number {
   const value = Number(formText(form, key));
   if (!Number.isFinite(value)) throw new Error(`Invalid ${key}`);
+  return value;
+}
+/** One half of a two-part field such as stone and pounds. An empty or
+ * oversized half would otherwise pass unnoticed inside a plausible total. */
+function formPart(form: FormData, key: string, below: number): number {
+  const value = formNumber(form, key);
+  if (!formText(form, key).trim() || value < 0 || value >= below)
+    throw new Error(`Invalid ${key}`);
   return value;
 }
 function canonicalMac(value: string): string {
@@ -879,6 +888,20 @@ async function screenChoiceUpdates(
   }
   return statements;
 }
+/** The recognition weight in kilograms, whichever unit the form was shown in. */
+function recognitionWeight(form: FormData): number {
+  if (!form.has("reference_weight_lb"))
+    return formNumber(form, "reference_weight_kg");
+  const kg = form.has("reference_weight_st")
+    ? poundsToKg(
+        formPart(form, "reference_weight_lb", 14),
+        formPart(form, "reference_weight_st", 100),
+      )
+    : poundsToKg(formNumber(form, "reference_weight_lb"));
+  // An untouched field keeps the exact stored weight instead of its rounded one.
+  const stored = Number(formText(form, "reference_weight_stored_kg"));
+  return stored > 0 && kgToPounds(stored) === kgToPounds(kg) ? stored : kg;
+}
 function parsedUser(form: FormData): {
   name: string;
   short: string;
@@ -898,7 +921,7 @@ function parsedUser(form: FormData): {
     throw new Error("Enter a date of birth or an age");
   const age = dob ? dateAge(dob) : formNumber(form, "age_years");
   const sex = formInteger(form, "sex");
-  const weight = formNumber(form, "reference_weight_kg");
+  const weight = recognitionWeight(form);
   const scales = form.getAll("scales").map((value) => Number(value));
   // Each check names its field; the form shows the same bounds.
   if (!name || name.length > 100)
@@ -2118,6 +2141,7 @@ export async function handleApp(
           : undefined,
         language,
         screens,
+        (await setting(db, "display_weight_unit")) ?? "kg",
       ),
       "/users",
     );
