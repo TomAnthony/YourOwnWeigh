@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
+import { translateMessage } from "../i18n.ts";
 
 test("one TypeScript app serves dashboard, readings API and scale sync with SQLite", async () => {
   const directory = mkdtempSync(join(tmpdir(), "yow-ts-test-"));
@@ -336,7 +337,15 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       const page = await (await request(path)).text();
       assert.match(page, /<span class="badge">Acknowledged<\/span>/);
       assert.match(page, /<time class="hint" datetime="\d{4}-\d\d-\d\dT/);
+      // A single scale: its name tells nothing apart, so the column is left out.
+      assert.doesNotMatch(page, /<th>Scale<\/th>/);
     }
+    await env.DB.prepare(
+      "INSERT INTO scales(label,model,mac,secret) VALUES('Guest','WBS03','020000000009','0123456789abcdef')",
+    ).run();
+    for (const path of ["/readings", "/users/1/readings"])
+      assert.match(await (await request(path)).text(), /<th>Scale<\/th>/);
+    await env.DB.prepare("DELETE FROM scales WHERE mac='020000000009'").run();
     const afterAck = (await (
       await handleApp(
         new Request("https://local.test/api/users/SAM/weights", {
@@ -409,19 +418,11 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
       ).status,
       200,
     );
-    assert.equal(
-      (
-        await post("/users", {
-          name: "Other Sam",
-          short_name: "SAM",
-          height_cm: "180",
-          age_years: "41",
-          sex: "0",
-          reference_weight_kg: "75",
-        })
-      ).status,
-      303,
-    );
+    // Imports can still bring a second active SAM, so the API keeps
+    // answering 409 for it.
+    await env.DB.prepare(
+      "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(9001,'Other Sam','SAM',180,41,0,75,0)",
+    ).run();
     const ambiguous = await handleApp(
       new Request("https://local.test/api/users/SAM/weights", {
         headers: healthAuth,
@@ -1074,6 +1075,21 @@ test("a WBS06 user limit counts seed people that were not imported", async () =>
       reference_weight_kg: "60",
       scales: "1",
     });
+    // Neither date of birth nor age: the notice names what is missing.
+    const noAge = await post("/users", { ...user("Ann"), age_years: "" });
+    assert.equal(
+      new URL(noAge.headers.get("location")!, "https://local.test").searchParams.get("notice"),
+      "Enter a date of birth or an age",
+    );
+    assert.equal(
+      translateMessage("Enter a date of birth or an age", "de"),
+      "Gib ein Geburtsdatum oder ein Alter an",
+    );
+    const tooShort = await post("/users", { ...user("Ann"), height_cm: "50" });
+    assert.equal(
+      new URL(tooShort.headers.get("location")!, "https://local.test").searchParams.get("notice"),
+      "Height must be between 80 and 250 cm",
+    );
     assert.equal((await post("/users", user("Alice"))).status, 303);
     const rejected = await post("/users", user("Bob"));
     assert.match(

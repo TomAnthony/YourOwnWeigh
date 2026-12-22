@@ -1,4 +1,5 @@
 # Commit and push these workflows, then push a version tag such as v0.4.0.
+# release-notes/<tag>.md is published above the generated notes; CI fails without it.
 # Web, bridge and firmware versions are independent; CI records each in the notes.
 # Uses GitHub's automatic token. No Apple, PyPI or Cloudflare credentials required.
 name: Release
