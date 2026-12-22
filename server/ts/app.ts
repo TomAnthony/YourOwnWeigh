@@ -38,6 +38,7 @@ import {
   screenIds,
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
+import { kgToPounds, poundsToKg } from "./units.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -346,6 +347,14 @@ function formInteger(form: FormData, key: string, fallback?: number): number {
 function formNumber(form: FormData, key: string): number {
   const value = Number(formText(form, key));
   if (!Number.isFinite(value)) throw new Error(`Invalid ${key}`);
+  return value;
+}
+/** One half of a two-part field such as stone and pounds. An empty or
+ * oversized half would otherwise pass unnoticed inside a plausible total. */
+function formPart(form: FormData, key: string, below: number): number {
+  const value = formNumber(form, key);
+  if (!formText(form, key).trim() || value < 0 || value >= below)
+    throw new Error(`Invalid ${key}`);
   return value;
 }
 function canonicalMac(value: string): string {
@@ -879,11 +888,21 @@ async function screenChoiceUpdates(
   }
   return statements;
 }
-const LB_PER_KG = 2.2046226218487757;
-function parsedUser(
-  form: FormData,
-  weightUnit = "kg",
-): {
+/** The recognition weight in kilograms, whichever unit the form was shown in. */
+function recognitionWeight(form: FormData): number {
+  if (!form.has("reference_weight_lb"))
+    return formNumber(form, "reference_weight_kg");
+  const kg = form.has("reference_weight_st")
+    ? poundsToKg(
+        formPart(form, "reference_weight_lb", 14),
+        formPart(form, "reference_weight_st", 100),
+      )
+    : poundsToKg(formNumber(form, "reference_weight_lb"));
+  // An untouched field keeps the exact stored weight instead of its rounded one.
+  const stored = Number(formText(form, "reference_weight_stored_kg"));
+  return stored > 0 && kgToPounds(stored) === kgToPounds(kg) ? stored : kg;
+}
+function parsedUser(form: FormData): {
   name: string;
   short: string;
   height: number;
@@ -902,19 +921,7 @@ function parsedUser(
     throw new Error("Enter a date of birth or an age");
   const age = dob ? dateAge(dob) : formNumber(form, "age_years");
   const sex = formInteger(form, "sex");
-  // The recognition weight is always stored in kilograms.
-  let weight: number;
-  if (weightUnit === "lb") {
-    weight = formNumber(form, "reference_weight_lb") / LB_PER_KG;
-  } else if (weightUnit === "st") {
-    const pounds =
-      formNumber(form, "reference_weight_st") * 14 +
-      formNumber(form, "reference_weight_lb");
-    weight = pounds / LB_PER_KG;
-  } else {
-    weight = formNumber(form, "reference_weight_kg");
-  }
-  if (Number.isFinite(weight)) weight = Math.round(weight * 100) / 100;
+  const weight = recognitionWeight(form);
   const scales = form.getAll("scales").map((value) => Number(value));
   // Each check names its field; the form shows the same bounds.
   if (!name || name.length > 100)
@@ -2748,10 +2755,7 @@ async function browserPost(
     }
 
     if (path === "/users") {
-      const user = parsedUser(
-        form,
-        (await setting(db, "display_weight_unit")) ?? "kg",
-      );
+      const user = parsedUser(form);
       await assertShortNameFree(db, user.short);
       const highest = await one<{ id: number }>(
         db,
@@ -2882,10 +2886,7 @@ async function browserPost(
         await queueRosterEdits(db);
         return go("/users", "User retired; historical readings remain");
       }
-      const user = parsedUser(
-        form,
-        (await setting(db, "display_weight_unit")) ?? "kg",
-      );
+      const user = parsedUser(form);
       // Only an active person's changed short name is checked, so people who
       // already share one (from an import) can still be edited.
       const current = await one<{ short_name: string; active: number }>(
@@ -2964,7 +2965,7 @@ async function browserPost(
       );
       if (existing && !existing.active)
         throw new Error("Choose a scale user from this reading");
-      const user = existing ? null : parsedUser(form, (await setting(db, "display_weight_unit")) ?? "kg");
+      const user = existing ? null : parsedUser(form);
       if (user) await assertShortNameFree(db, user.short);
       // Keep every existing membership; naming a scale user from a second
       // scale's backlog must not remove them from the first scale. Scales

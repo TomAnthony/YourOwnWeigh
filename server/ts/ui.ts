@@ -3,6 +3,7 @@ import { scaleModel } from "./models.ts";
 import { METRICS, hasValue, storedMeasures, type Metric } from "./metrics.ts";
 import { readingCandidateIds } from "./recognition.ts";
 import { screenName, type ScreenChoice } from "./screens.ts";
+import { kgToPounds, kgToStone } from "./units.ts";
 import { WEB_APP_VERSION } from "./version.ts";
 import {
   LOCALES,
@@ -111,11 +112,10 @@ export function weightLabel(
 ): string {
   if (row.weight_value == null || row.weight_unit == null) return "—";
   const kg = n(row.weight_value) * 10 ** n(row.weight_unit);
-  if (unit === "lb")
-    return `${decimal(kg * 2.2046226218487757, 1, language)} lb`;
+  if (unit === "lb") return `${decimal(kgToPounds(kg), 1, language)} lb`;
   if (unit === "st") {
-    const tenths = Math.round(kg * 2.2046226218487757 * 10);
-    return `${Math.floor(tenths / 140)} st ${decimal((tenths % 140) / 10, 1, language)} lb`;
+    const { stone, pounds } = kgToStone(kg);
+    return `${stone} st ${decimal(pounds, 1, language)} lb`;
   }
   return `${decimal(kg, 2, language)} kg`;
 }
@@ -374,28 +374,27 @@ export function userReadingsPage(
         : `<p class="empty">${T("userReadings.none")}</p>`
     }</section>`;
 }
-// The recognition weight is always stored in kilograms; lb/st is only a display
-// and entry unit, converted at the edges and mirroring weightLabel().
-const LB_PER_KG = 2.2046226218487757;
+/** Recognition weight in the chosen unit. Pounds are rounded, so the form also
+ * carries the stored kilograms: saving it unchanged must not move the weight. */
 function weightField(user: Row | null, unit: string, t: Translate): string {
   const T = (key: MessageKey) => e(t(key));
   const label = T("users.recognitionWeight");
   const title = T("users.recognitionHint");
-  const has = user?.reference_weight_kg != null;
-  const kg = n(user?.reference_weight_kg);
-  if (unit === "lb") {
-    const lb = has ? (kg * LB_PER_KG).toFixed(1) : "";
-    return `<label>${label} (lb)<input name="reference_weight_lb" type="number" step="0.1" value="${lb}" title="${title}" required></label>`;
-  }
-  if (unit === "st") {
-    const tenths = Math.round(kg * LB_PER_KG * 10);
-    const st = has ? Math.floor(tenths / 140) : "";
-    const lb = has ? ((tenths % 140) / 10).toFixed(1) : "";
-    return `<label>${label}<span class="field-pair"><input name="reference_weight_st" type="number" step="1" min="0" value="${st}" aria-label="${T("users.stone")}" title="${title}" required>st<input name="reference_weight_lb" type="number" step="0.1" min="0" max="13.9" value="${lb}" aria-label="${T("users.pounds")}" required>lb</span></label>`;
-  }
-  return `<label>${label} (kg)<input name="reference_weight_kg" type="number" step="any" value="${e(user?.reference_weight_kg)}" title="${title}" required></label>`;
+  const stored = user?.reference_weight_kg;
+  if (unit !== "lb" && unit !== "st")
+    return `<label>${label} (kg)<input name="reference_weight_kg" type="number" step="any" min="2" max="500" value="${e(stored)}" title="${title}" required></label>`;
+  const known = stored != null && stored !== "";
+  const original = `<input type="hidden" name="reference_weight_stored_kg" value="${e(stored)}">`;
+  if (unit === "lb")
+    return `<label>${label} (lb)<input name="reference_weight_lb" type="number" step="0.1" min="4.4" max="1102.3" value="${known ? kgToPounds(n(stored)).toFixed(1) : ""}" title="${title}" required></label>${original}`;
+  const { stone, pounds } = kgToStone(n(stored));
+  return `<label>${label}<span class="field-pair"><input name="reference_weight_st" type="number" step="1" min="0" max="78" value="${known ? stone : ""}" aria-label="${T("users.stone")}" title="${title}" required>st<input name="reference_weight_lb" type="number" step="0.1" min="0" max="13.9" value="${known ? pounds.toFixed(1) : ""}" aria-label="${T("users.pounds")}" required>lb</span></label>${original}`;
 }
-function personFields(user: Row | null, t: Translate, weightUnit = "kg"): string {
+function personFields(
+  user: Row | null,
+  t: Translate,
+  weightUnit = "kg",
+): string {
   const T = (key: MessageKey) => e(t(key));
   return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
     <label>${T("users.heightCm")}<input name="height_cm" type="number" step="1" min="80" max="250" value="${e(user?.height_cm)}" required></label>

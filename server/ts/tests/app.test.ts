@@ -1168,7 +1168,10 @@ test("recognition weight follows the weight unit for display and entry", async (
     assert.match(kgView, /name="reference_weight_kg"/);
 
     // Switch to pounds: the field becomes a single lb input, pre-filled.
-    assert.equal((await post("/preferences", { weight_unit: "lb" })).status, 303);
+    assert.equal(
+      (await post("/preferences", { weight_unit: "lb" })).status,
+      303,
+    );
     const lbView = await (await request("/users")).text();
     assert.match(lbView, /Recognition Weight \(lb\)/);
     assert.match(lbView, /name="reference_weight_lb"[^>]*value="160.9"/);
@@ -1192,8 +1195,33 @@ test("recognition weight follows the weight unit for display and entry", async (
     ).first<{ kg: number }>();
     assert.equal(pat?.kg, 69.85); // round(154 / 2.2046226218487757, 2)
 
+    // Saving the form unchanged keeps the exact weight behind the rounded one.
+    const sam = async () =>
+      (await env.DB.prepare(
+        "SELECT id,reference_weight_kg AS kg FROM users WHERE short_name='SAM'",
+      ).first<{ id: number; kg: number }>())!;
+    const profile = {
+      name: "Sam",
+      short_name: "SAM",
+      height_cm: "181",
+      age_years: "40",
+      sex: "0",
+      reference_weight_stored_kg: "73",
+    };
+    const { id } = await sam();
+    await post(`/users/${id}`, { ...profile, reference_weight_lb: "160.9" });
+    assert.equal((await sam()).kg, 73);
+    await post(`/users/${id}`, { ...profile, reference_weight_lb: "161" });
+    assert.equal((await sam()).kg, 73.03);
+    // A form opened before the unit changed still means what it showed.
+    await post(`/users/${id}`, { ...profile, reference_weight_kg: "73" });
+    assert.equal((await sam()).kg, 73);
+
     // Switch to stone and pounds: the field becomes two inputs.
-    assert.equal((await post("/preferences", { weight_unit: "st" })).status, 303);
+    assert.equal(
+      (await post("/preferences", { weight_unit: "st" })).status,
+      303,
+    );
     const stView = await (await request("/users")).text();
     assert.match(stView, /name="reference_weight_st"[^>]*value="11"/);
     assert.match(stView, /name="reference_weight_lb"[^>]*value="6.9"/); // 73 kg
@@ -1216,6 +1244,23 @@ test("recognition weight follows the weight unit for display and entry", async (
       "SELECT reference_weight_kg AS kg FROM users WHERE short_name='LEE'",
     ).first<{ kg: number }>();
     assert.equal(lee?.kg, 73.03); // round((11*14 + 7) / 2.2046226218487757, 2)
+
+    // An empty or impossible half is refused instead of saving 11 st flat.
+    for (const pounds of ["", "-5", "14"]) {
+      const refused = await post("/users", {
+        name: "Kim",
+        short_name: "KIM",
+        height_cm: "175",
+        age_years: "30",
+        sex: "0",
+        reference_weight_st: "11",
+        reference_weight_lb: pounds,
+      });
+      assert.match(
+        refused.headers.get("Location")!,
+        /Invalid\+reference_weight_lb/,
+      );
+    }
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });

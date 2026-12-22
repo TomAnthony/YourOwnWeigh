@@ -351,6 +351,7 @@ details > summary {
 }
 .field-pair input {
   width: 5rem;
+  font-weight: 600;
 }
 .inline-form {
   display: flex;
