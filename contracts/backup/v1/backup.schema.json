@@ -110,7 +110,7 @@
     },
     "accessSettings": {
       "type": "array",
-      "maxItems": 4,
+      "maxItems": 14,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -124,6 +124,16 @@
               "admin_password",
               "api_password",
               "sync_password_mode",
+              "oidc_enabled",
+              "oidc_name",
+              "oidc_issuer",
+              "oidc_client_id",
+              "oidc_client_secret",
+              "oidc_auto_create",
+              "password_login_users",
+              "oidc_admin_group",
+              "oidc_groups_claim",
+              "oidc_scopes",
               "accounts"
             ]
           },

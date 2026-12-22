@@ -24,9 +24,11 @@ omit `group_json`; import supplies `null`. These JSON strings are validated befo
 staging, and richer readings and existing weight-only Health receipts survive
 both merge and replace.
 
-`accessSettings` carries the Sync API password settings and an `accounts` entry:
-a JSON string listing each account's username, password hash, role, disabled
-flag, external sign-in identity and the IDs of its people. Backups made before
+`accessSettings` carries the Sync API password settings, the OpenID Connect
+settings and an `accounts` entry: a JSON string listing each account's username,
+password hash, role, disabled flag, view scope, external sign-in identity, Sync
+token hash and the IDs of its people. The OpenID Connect client secret is stored
+as plain text, so keep the file as safe as a password. Backups made before
 accounts existed carry `admin_password` instead; restoring one creates the
 administrator from it.
 

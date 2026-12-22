@@ -7,7 +7,10 @@ numeric ID or an unambiguous three-letter name.
 Accounts can sign in with their own username and password too. An
 administrator reaches every person; any other account only the people linked to
 it. `GET /api/users` then lists only those people, and asking for anyone else
-returns `404` like an unknown user.
+returns `404` like an unknown user. An administrator who narrowed their view
+reaches only the people they chose. Accounts that sign in only through OpenID
+Connect have no password: they create a Sync API token on their Account page and
+use it as the password.
 
 To learn about new readings without polling, set a
 [reading webhook](../../webhooks/v1/README.md).
