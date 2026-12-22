@@ -341,8 +341,8 @@ test("the scales list reports firmware, battery and last sync, limited to the ac
         }),
         h.env,
       );
-    const bathroom = { id: 1, name: "Bathroom", model: "WBS03", firmware_version: 1181, battery_pct: 73, last_sync_at: "2026-10-26T07:33:20.000Z" };
-    const hallway = { id: 2, name: "Hallway", model: "WBS04", firmware_version: null, battery_pct: null, last_sync_at: null };
+    const bathroom = { id: 1, name: "Bathroom", model: "WBS03", model_name: "WS-30", firmware_version: 1181, battery_pct: 73, last_sync_at: "2026-10-26T07:33:20.000Z" };
+    const hallway = { id: 2, name: "Hallway", model: "WBS04", model_name: "Body Cardio", firmware_version: null, battery_pct: null, last_sync_at: null };
     // The exact shape: no MAC address, secret or other settings.
     assert.deepEqual(await (await get("reader", PASSWORD)).json(), { scales: [bathroom, hallway] });
     assert.deepEqual(await (await get("owner", PASSWORD)).json(), { scales: [bathroom, hallway] });
