@@ -218,7 +218,7 @@ test("A new reading notifies once, carrying only the event and user", async () =
     assert.equal((await h.upload([17], groups)).status, 200);
     assert.equal(h.calls.length, 1);
     assert.match(
-      await (await h.web("/settings")).text(),
+      await (await h.web("/admin")).text(),
       /delivered \(HTTP 200\)/,
     );
   } finally {
@@ -251,7 +251,7 @@ test("A backlog for one user notifies that user exactly once", async () => {
   }
 });
 
-test("A failing receiver never affects the scale and is reported in Settings", async () => {
+test("A failing receiver never affects the scale and is reported on the Admin page", async () => {
   const h = await harness();
   try {
     await h.saveHook(HOOK);
@@ -265,12 +265,12 @@ test("A failing receiver never affects the scale and is reported in Settings", a
       .prepare("SELECT COUNT(*) AS n FROM readings")
       .first<{ n: number }>();
     assert.equal(stored!.n, 1);
-    const page = await (await h.web("/settings")).text();
+    const page = await (await h.web("/admin")).text();
     assert.match(page, /failed \(connection failed\)/);
     h.setReply(() => new Response("", { status: 404 }));
     await h.upload([17], [weight(NOW - 30, 80300)]);
     assert.match(
-      await (await h.web("/settings")).text(),
+      await (await h.web("/admin")).text(),
       /failed \(HTTP 404\)/,
     );
     const last = await h.db
@@ -298,7 +298,7 @@ test("A delivery to the previous URL does not report on the new one", async () =
     release();
     await upload;
     assert.match(
-      await (await h.web("/settings")).text(),
+      await (await h.web("/admin")).text(),
       /Nothing has been sent yet/,
     );
   } finally {
@@ -402,7 +402,7 @@ test("The webhook card and its messages are translated", async () => {
       new URLSearchParams({ weight_unit: "kg", language: "de" }),
     );
     await h.saveHook(HOOK);
-    const page = async () => (await h.web("/settings")).text();
+    const page = async () => (await h.web("/admin")).text();
     assert.match(await page(), /Webhook für Messungen/);
     assert.match(await page(), /Bisher wurde nichts gesendet/);
     const send = async (reply: () => Response) => {
@@ -458,16 +458,16 @@ test("Settings validates, tests and removes the webhook; exports omit it", async
     assert.equal(h.calls.length, 0);
     assert.match(
       decodeURIComponent(none.headers.get("Location")!),
-      /^\/settings\?notice=Save\+a\+webhook\+URL\+first/,
+      /^\/admin\?notice=Save\+a\+webhook\+URL\+first/,
     );
     const bad = await h.saveHook("javascript:alert(1)");
     assert.match(
       decodeURIComponent(bad.headers.get("Location")!),
-      /^\/settings\?notice=Webhook\+URL\+must\+be/,
+      /^\/admin\?notice=Webhook\+URL\+must\+be/,
     );
-    assert.doesNotMatch(await (await h.web("/settings")).text(), /Send Test/);
+    assert.doesNotMatch(await (await h.web("/admin")).text(), /Send Test/);
     await h.saveHook(HOOK);
-    assert.match(await (await h.web("/settings")).text(), /Send Test/);
+    assert.match(await (await h.web("/admin")).text(), /Send Test/);
     await h.web(
       "/settings",
       new URLSearchParams({ purpose: "webhook_test", url: HOOK }),
@@ -489,7 +489,7 @@ test("Settings validates, tests and removes the webhook; exports omit it", async
       new URLSearchParams({ purpose: "webhook_test", url: moved }),
     );
     assert.equal(h.calls[1].url, moved);
-    assert.match(await (await h.web("/settings")).text(), /synthetic-id-moved/);
+    assert.match(await (await h.web("/admin")).text(), /synthetic-id-moved/);
     await h.saveHook("");
     await h.upload([17], [weight(NOW - 60, 80250)]);
     assert.equal(h.calls.length, 2);

@@ -209,6 +209,64 @@ test("users assign unassigned readings only to their own people and cannot delet
   }
 });
 
+test("only administrators see or change the webhook; assigning as a user still notifies", async () => {
+  const h = await household();
+  const HOOK = "http://ha.test/api/webhook/synthetic-id";
+  try {
+    const sent: any[] = [];
+    const tasks: Promise<unknown>[] = [];
+    h.env.waitUntil = (task) => void tasks.push(task);
+    h.env.webhookFetch = (async (_url: any, init: any) => {
+      sent.push(JSON.parse(init.body));
+      return new Response("");
+    }) as typeof fetch;
+    const admin = await adminBrowser(h.env);
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user" }, "/admin");
+    await admin.post("/settings", { purpose: "webhook", url: HOOK }, "/admin");
+    assert.match(await (await admin.call("/admin")).text(), /synthetic-id/);
+
+    const jane = browser(h.env);
+    await jane.login("jane", "jane-password-1");
+    for (const purpose of ["webhook", "webhook_test"])
+      assert.match(
+        location(await jane.post("/settings", { purpose, url: "" })),
+        /Administrator\+access\+required/,
+      );
+    for (const path of ["/", "/readings", "/sync", "/account"])
+      assert.doesNotMatch(await (await jane.call(path)).text(), /synthetic-id/);
+    assert.equal(sent.length, 0);
+
+    await jane.post("/readings/3/assign", { user_id: "1" }, "/readings");
+    await Promise.all(tasks);
+    assert.deepEqual(sent, [
+      { version: 1, event: "reading.assigned", user: { id: 1, name: "Jane", short_name: "JAN" } },
+    ]);
+  } finally {
+    h.close();
+  }
+});
+
+test("the account page uses the Units setting and Admin page errors stay visible", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await admin.post("/preferences", { weight_unit: "lb", language: "en" }, "/admin");
+    const page = await (await admin.call("/account")).text();
+    assert.match(page, /name="height_ft"/);
+    assert.match(page, /name="reference_weight_lb"/);
+    assert.doesNotMatch(page, /name="height_cm"/);
+
+    const wrong = await admin.post(
+      "/settings",
+      { purpose: "sync_password", current_admin: "not-the-password" },
+      "/admin",
+    );
+    assert.match(location(wrong), /^\/admin\?notice=Current\+admin\+password\+is\+incorrect/);
+  } finally {
+    h.close();
+  }
+});
+
 test("users edit the profile of their own people only", async () => {
   const h = await household();
   try {

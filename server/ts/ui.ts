@@ -485,24 +485,25 @@ export function accountPage(
   people: Row[],
   csrf: string,
   language: Language = "en",
+  unit = "kg",
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
   return `<section class="page-heading"><div><h1>${T("account.title")}</h1><p>${e(t("account.signedInAs", { name: account.username }))} · ${T(account.role === "admin" ? "account.role.admin" : "account.role.user")}</p></div></section>
     <div class="firmware-grid"><section><h2>${T("account.changeUsername")}</h2><form action="/account" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="username">
       <label>${T("auth.username")}<input name="username" value="${e(account.username)}" maxlength="64" required autocomplete="username"></label>
-      <button>${T("users.save")}</button></form></section>
+      <button>${T("account.changeUsername")}</button></form></section>
     <section><h2>${T("account.changePassword")}</h2><form action="/account" method="post">${hidden(csrf)}
       <label>${T("account.currentPassword")}<input name="current" type="password" required autocomplete="current-password"></label>
       <label>${T("account.newPassword")}<input name="new" type="password" minlength="8" required autocomplete="new-password"></label>
       <label>${T("account.confirmPassword")}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
-      <button>${T("users.save")}</button></form></section>
+      <button>${T("account.changePassword")}</button></form></section>
     <section><h2>${T("account.people")}</h2>${
       people.length
         ? `<p class="hint">${T("account.profileHint")}</p><ul>${people.map((u) => `<li>${e(u.name)} <button type="button" class="secondary" data-open-dialog="edit-user-${e(u.id)}">${T("common.edit")}</button></li>`).join("")}</ul>`
         : `<p class="empty">${T("account.noPeople")}</p>`
     }</section></div>
-    ${people.map((u) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="profile">${userFields(u, [], new Set(), t)}<div class="dialog-actions"><button>${T("users.save")}</button></div></form></dialog>`).join("")}`;
+    ${people.map((u) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="profile">${userFields(u, [], new Set(), t, unit)}<div class="dialog-actions"><button>${T("users.save")}</button></div></form></dialog>`).join("")}`;
 }
 export function usersPage(
   users: Row[],

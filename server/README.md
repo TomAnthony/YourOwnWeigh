@@ -118,7 +118,7 @@ Backup import validates device models against the shared model registry, includi
 The Sync API uses HTTP Basic. An account logs in with its own username and password and only reaches the people linked to it (administrators reach everyone). The legacy name `reader` keeps household-wide access with the Sync API password, or with an administrator's password while the Sync API is shared. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Unknown users, people outside the account's scope and errors return JSON.
 
 A [reading webhook](../contracts/webhooks/v1/README.md) can notify one URL that a
-new reading arrived and for which user, set under Settings → Reading Webhook. The
+new reading arrived and for which user, set on the Admin page under Sync API Password. The
 notification carries no measurement values; a receiver fetches them from the
 Readings API. Delivery runs after the upload is committed and never changes the
 reply to the scale.

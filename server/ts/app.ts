@@ -2004,7 +2004,7 @@ export async function handleApp(
     } catch (error) {
       return page(
         t("backup.failedTitle"),
-        `<section><h1>${escapeHtml(t("backup.failedTitle"))}</h1><p>${escapeHtml(translateMessage(safeError(error), language))}</p><a href="/admin">${escapeHtml(t("backup.backToSettings"))}</a></section>`,
+        `<section><h1>${escapeHtml(t("backup.failedTitle"))}</h1><p>${escapeHtml(translateMessage(safeError(error), language))}</p><a href="/admin">${escapeHtml(t("backup.backToAdmin"))}</a></section>`,
         "/admin",
       );
     }
@@ -2087,6 +2087,7 @@ export async function handleApp(
         ),
         csrf,
         language,
+        (await setting(db, "display_weight_unit")) ?? "kg",
       ),
       "/account",
     );
@@ -3540,7 +3541,8 @@ async function browserPost(
     }
     return new Response("Not Found", { status: 404 });
   } catch (error) {
-    const destination = path.startsWith("/accounts")
+    const destination = ["/settings", "/preferences"].includes(path) ||
+      path.startsWith("/accounts")
       ? "/admin"
       : path.startsWith("/scales")
       ? "/scales"

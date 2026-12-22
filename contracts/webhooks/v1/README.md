@@ -1,10 +1,11 @@
 # Reading Webhook
 
-Set one URL under **Settings → Reading Webhook**. The server then sends a small
-HTTP `POST` saying a new reading was stored and for which user, as soon as the
-scale's upload has been committed. The notification carries **no measurement
-values**: a receiver reacts to it by fetching the reading from the
-[Readings API](../../readings/v1/README.md), which needs the sync password.
+An administrator sets one URL on the **Admin** page, under Sync API Password. The
+server then sends a small HTTP `POST` saying a new reading was stored and for
+which user, as soon as the scale's upload has been committed. The notification
+carries **no measurement values**: a receiver reacts to it by fetching the reading from the
+[Readings API](../../readings/v1/README.md), which needs the Sync API
+password or an account.
 
 ```json
 {
@@ -29,7 +30,7 @@ URL first. Saving an empty field turns the webhook off.
 | --- | --- | --- |
 | `reading.created` | A scale uploads a group the server has not stored before | The recognised user, or `null` if unassigned or ambiguous |
 | `reading.assigned` | An unassigned reading is assigned to a user on the Readings page, also by naming a scale user there | That user |
-| `test` | **Send Test** is pressed in Settings | `null` |
+| `test` | **Send Test** is pressed on the Admin page | `null` |
 
 Receivers should ignore events they do not know and tolerate new fields.
 `version` changes only for incompatible changes.
@@ -44,7 +45,7 @@ Receivers should ignore events they do not know and tolerate new fields.
   as delivered; redirects are not followed. There is no retry queue: the scale's
   upload is acknowledged regardless, and the reading stays available through the
   Readings API. If one notification fails, the rest of that upload is not sent.
-- Settings shows the time and outcome of the most recent attempt.
+- The Admin page shows the time and outcome of the most recent attempt.
 - The request carries `Content-Type: application/json` and
   `User-Agent: YourOwnWeigh-Webhook/1`. There is no signature; treat the URL as
   the credential, as Home Assistant webhooks do.

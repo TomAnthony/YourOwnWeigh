@@ -140,7 +140,7 @@ export function queueReadingWebhook(
   env.waitUntil?.(task);
 }
 
-/** Synchronous delivery for the Settings page's Send Test button. */
+/** Synchronous delivery for the Admin page's Send Test button. */
 export async function sendTestWebhook(
   env: WebhookEnv,
 ): Promise<WebhookResult | null> {
