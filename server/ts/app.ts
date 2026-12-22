@@ -53,7 +53,7 @@ import {
   translator,
   type MessageKey,
 } from "./i18n.ts";
-import { SCALE_MODELS, isBodyPlus, scaleModel } from "./models.ts";
+import { SCALE_MODELS, isBodyPlus, productName, scaleModel } from "./models.ts";
 import {
   APPENDS_LOCAL_USERS,
   handleScaleRequest,
@@ -1972,7 +1972,7 @@ async function enrollDevice(
 ): Promise<Row> {
   label =
     label.trim() ||
-    `${scaleModel(record.model)?.label.replace(/ \(.*\)$/, "") ?? record.model} ${record.mac.slice(-4)}`;
+    `${productName(record.model) ?? record.model} ${record.mac.slice(-4)}`;
   if (label.length > 80) throw new Error("Scale label is too long");
   if (zone) zoneTriplet(zone);
   const existing = await one(
@@ -2301,6 +2301,7 @@ export async function handleApp(
         id: s.id,
         name: s.label,
         model: s.model,
+        model_name: productName(s.model),
         firmware_version: s.firmware_version ?? null,
         battery_pct: batteryOf(s),
         last_sync_at: s.last_session_at

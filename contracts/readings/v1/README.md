@@ -25,11 +25,12 @@ curl --user reader 'https://YOUR_SERVER/api/users/ALX/readings?since=2026-01-01&
 measurements or profile details.
 
 `GET /api/scales` lists the scales as `scales`, each with `id`, `name`, `model`,
-`firmware_version`, `battery_pct` and `last_sync_at`. `firmware_version` is the
-last confirmed firmware version (an integer), or `null` if unknown. `battery_pct`
-is the last level the scale reported (0–100), or `null` if it never reported one.
-`last_sync_at` is when the scale last connected (ISO 8601, UTC), or `null` before
-its first connection.
+`model_name`, `firmware_version`, `battery_pct` and `last_sync_at`. `model` is the
+model code (`WBS05`) and `model_name` the short product name (`Body+`, `WS-50`), or
+`null` for an unknown model. `firmware_version` is the last confirmed firmware version (an
+integer), or `null` if unknown. `battery_pct` is the last level the scale reported
+(0–100), or `null` if it never reported one. `last_sync_at` is when the scale last
+connected (ISO 8601, UTC), or `null` before its first connection.
 `name` is the current name, which readings show as `scale`. Names need not be
 unique; use `id` to tell scales apart.
 

@@ -227,6 +227,11 @@ export function isBodyPlus(model: string | null | undefined): boolean {
   return model === "WBS05" || model === "WBS05S";
 }
 
+/** The short product name alone ("Body+", "WS-50"), without the model code. */
+export function productName(model: string | null | undefined): string | null {
+  return scaleModel(model)?.label.replace(/ \(.*\)$/, "") ?? null;
+}
+
 export function scaleModel(model: string | null | undefined): ScaleModel | null {
   return model != null && Object.hasOwn(SCALE_MODELS, model) ? SCALE_MODELS[model] : null;
 }
