@@ -23,7 +23,7 @@ Apple documents [Shortcuts iCloud sync](https://support.apple.com/guide/shortcut
 
 The fixed starting date is **2026-01-01**. Each run fetches up to 100 unacknowledged readings, oldest first, writes kilograms with the reading's date, and acknowledges after the Health action succeeds. Run again for larger backlogs. No new reading means a quiet exit. Progress belongs to the selected user on the server; avoid concurrent runs for that user.
 
-If a network failure occurs after Health saves a sample but before acknowledgment, retrying may duplicate it. Requeue readings in the web app only after reviewing the existing Health entries. There is no cross-service atomic transaction or automatic Health deduplication.
+If a network failure occurs after Health saves a sample but before acknowledgment, retrying may duplicate it. If you see a duplicate, delete it in Health; acknowledged readings cannot be sent again from the web app yet. There is no cross-service atomic transaction or automatic Health deduplication.
 
 If the Shortcut reports a response error, check the full HTTPS URL, API password and user identifier. A hostname without `https://`, a login page, a proxy challenge or a non-JSON error cannot be imported. Do not acknowledge a reading by hand to hide an import failure.
 
