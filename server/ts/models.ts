@@ -26,10 +26,14 @@ export interface ScaleModel {
   /** Owner-firmware versions that enable server write (http-only for classic). */
   ownerFirmware: readonly number[];
   hostnameLimit: number;
-  /** Classic models skip the settings-fixture and roster gates. */
+  /** Classic models count as ready without imported settings fixtures and keep
+   * their on-scale settings: the config form changes only the name, the time
+   * zone and, with `classicRoster`, roster delivery. */
   classicGates: boolean;
   /** Build the roster from selected household users, without vendor import. */
   localRoster: boolean;
+  /** Classic-transport model that accepts the roster in the session reply. */
+  classicRoster: boolean;
   /** Built-in rechargeable battery (charge) rather than replaceable cells. */
   rechargeable: boolean;
   /** Screens people can reorder, hide and add, after the fixed weight
@@ -37,7 +41,18 @@ export interface ScaleModel {
    * scale from the roster alone; set only for models where a changed list
    * was confirmed on hardware. Hidden screens are offered in this order. */
   screens: readonly number[] | null;
+  /** Scale-wide setup settings (`imt`, `f`, `g`) for a scale with no
+   * capture of its own; a stored capture supplies its own values.
+   * Null sends none of them and leaves the scale's stored values alone. */
+  scaleSettings: { imt: number; f: number; g: number } | null;
 }
+
+// A scale gets imt, f and g together when it is first set up, and a factory
+// reset clears them; without them a Body+ stops measuring body composition
+// (#82). Sent only to a scale with no capture of its own. g is standard gravity in
+// 1e-4 m/s². A Body+ normally has no capture, so it gets these, standard
+// gravity included.
+const SETUP_DEFAULTS = { imt: 1, f: 0, g: 98067 } as const;
 
 export const SCALE_MODELS: Record<string, ScaleModel> = {
   WBS06: {
@@ -55,8 +70,10 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    classicRoster: false,
     rechargeable: false,
     screens: null,
+    scaleSettings: null,
   },
   WBS13: {
     transport: "ble",
@@ -73,8 +90,10 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    classicRoster: false,
     rechargeable: false,
     screens: null,
+    scaleSettings: null,
   },
   WBS04: {
     transport: "ble",
@@ -91,11 +110,15 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: false,
+    classicRoster: false,
     rechargeable: true,
     // The screens the Withings app offers a Body Cardio: heart rate, pulse wave
     // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
     // vascular age.
     screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
+    // The firmware takes imt, f and g in its session settings, and the scale
+    // gets them when it is first set up.
+    scaleSettings: SETUP_DEFAULTS,
   },
   WBS05: {
     transport: "ble",
@@ -112,8 +135,11 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    classicRoster: false,
     rechargeable: false,
     screens: null,
+    // Confirmed on a factory-reset Body+ (#82).
+    scaleSettings: SETUP_DEFAULTS,
   },
   WBS05S: {
     // Later Body+ hardware (bootloader 8), own container, same "Body+"
@@ -136,8 +162,11 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 48,
     classicGates: false,
     localRoster: true,
+    classicRoster: false,
     rechargeable: false,
     screens: null,
+    // Same product as WBS05.
+    scaleSettings: SETUP_DEFAULTS,
   },
   WBS03: {
     transport: "classic",
@@ -154,8 +183,10 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    classicRoster: false,
     rechargeable: false,
     screens: null,
+    scaleSettings: null,
   },
   WBS02: {
     transport: "classic",
@@ -172,8 +203,12 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     hostnameLimit: 59,
     classicGates: true,
     localRoster: false,
+    classicRoster: true,
     rechargeable: false,
-    screens: null,
+    // The screens Withings sends a WS-50 in its roster: weight trend, fat,
+    // weather, heart rate, CO2, umbrella, steps.
+    screens: [6, 1, 10, 3, 4, 5, 8],
+    scaleSettings: null,
   },
 };
 
