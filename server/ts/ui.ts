@@ -239,8 +239,13 @@ export function setupPage(
 export function loginPage(
   csrf: string,
   t: Translate = translator("en"),
+  oidc?: { name: string; passwordUsers: boolean },
 ): string {
-  return `<section><h1>${e(t("auth.signIn"))}</h1><form method="post">${hidden(csrf)}<label>${e(t("auth.username"))}<input name="username" required autocomplete="username"></label><label>${e(t("auth.password"))}<input name="password" type="password" required autocomplete="current-password"></label><button>${e(t("auth.signIn"))}</button></form></section>`;
+  // The provider button sits below the password form.
+  const provider = oidc
+    ? `<p><a class="button secondary" href="/login/oidc">${e(t("auth.signInWith", { name: oidc.name }))}</a></p>`
+    : "";
+  return `<section><h1>${e(t("auth.signIn"))}</h1><form method="post">${hidden(csrf)}<label>${e(t("auth.username"))}<input name="username" required autocomplete="username"></label><label>${e(t("auth.password"))}<input name="password" type="password" required autocomplete="current-password"></label><button>${e(t("auth.signIn"))}</button></form>${provider}</section>`;
 }
 function readingTime(row: Row, language: Language = "en"): string {
   const trusted = row.time_quality === "trusted";
@@ -342,21 +347,25 @@ export function readingsPage(
   language: Language = "en",
   showScale = true,
   canDelete = true,
+  visiblePeople = users.length,
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
   // `users` holds retired people too, so their IDs are not offered for naming;
   // only active people can be picked for "Assign To".
   const active = users.filter((u) => u.active !== 0);
+  // With a single visible person the column says nothing, unless readings still need an owner.
+  // Retired people count too: their readings still show up here.
+  const showUser = visiblePeople > 1 || readings.some((r) => !r.user_id);
   return `<section><h1>${T("nav.readings")}</h1>${metricPicker(metrics, metric, "metric", {}, t)}
     ${
       readings.length
-        ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th><th>${T("readings.user")}</th>${showScale ? `<th>${T("dashboard.scale")}</th>` : ""}<th>${T("readings.scaleId")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}<th>${T("readings.actions")}</th></tr></thead><tbody>
+        ? `<div class="wide"><table><thead><tr><th>${T("dashboard.when")}</th><th>${e(metricTitle(metric, t))}</th>${showUser ? `<th>${T("readings.user")}</th>` : ""}${showScale ? `<th>${T("dashboard.scale")}</th>` : ""}<th>${T("readings.scaleId")}</th>${metric === 1 ? `<th>${T("readings.healthSync")}</th>` : ""}<th>${T("readings.actions")}</th></tr></thead><tbody>
     ${readings
       .map((r) => {
         const ids = readingCandidateIds(r.candidate_ids);
         const unnamed = unnamedIds(r, users);
-        return `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td><td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td>${showScale ? `<td>${e(r.scale_label)}</td>` : ""}<td>${ids.length ? ids.map((id) => `<code>${e(id)}</code>`).join(", ") : "—"}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
+        return `<tr data-reading-id="${e(r.id)}"><td>${readingTime(r, language)}</td><td>${metricLabel(r, metric, unit, language)}</td>${showUser ? `<td>${r.user_id ? `<a href="/users/${e(r.user_id)}/readings">${e(r.user_name)}</a>` : `<span class="badge warn">${T("readings.unassigned")}</span>`}</td>` : ""}${showScale ? `<td>${e(r.scale_label)}</td>` : ""}<td>${ids.length ? ids.map((id) => `<code>${e(id)}</code>`).join(", ") : "—"}</td>${metric === 1 ? `<td>${healthSyncStatus(r, language)}</td>` : ""}<td>${
           r.user_id
             ? "—"
             : `<div class="actions">${
@@ -565,6 +574,16 @@ function userFields(
       .map((s) => screenOrder(s, screens!.get(s.id)!, t))
       .join("")}`;
 }
+/** Shown once after creating a Sync token; only its hash is stored. */
+export function syncTokenPage(
+  token: string,
+  username: string,
+  language: Language = "en",
+): string {
+  const t = translator(language);
+  return `<section><h1>${e(t("account.syncTokenTitle"))}</h1><p>${e(t("account.syncTokenOnce"))}</p><p><code>${e(token)}</code></p><p class="hint">${e(t("account.syncTokenUse", { name: username }))}</p><a class="button" href="/account">${e(t("common.continue"))}</a></section>
+`;
+}
 /** The signed-in account: its password and the profiles of its people. */
 export function accountPage(
   account: { username: string; role: string },
@@ -572,6 +591,8 @@ export function accountPage(
   csrf: string,
   language: Language = "en",
   unit = "kg",
+  hasSyncToken = false,
+  hasPassword = true,
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
@@ -579,11 +600,17 @@ export function accountPage(
     <div class="firmware-grid"><section><h2>${T("account.changeUsername")}</h2><form action="/account" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="username">
       <label>${T("auth.username")}<input name="username" value="${e(account.username)}" maxlength="64" required autocomplete="username"></label>
       <button>${T("account.changeUsername")}</button></form></section>
-    <section><h2>${T("account.changePassword")}</h2><form action="/account" method="post">${hidden(csrf)}
+    ${hasPassword ? `<section><h2>${T("account.changePassword")}</h2><form action="/account" method="post">${hidden(csrf)}
       <label>${T("account.currentPassword")}<input name="current" type="password" required autocomplete="current-password"></label>
       <label>${T("account.newPassword")}<input name="new" type="password" minlength="8" required autocomplete="new-password"></label>
       <label>${T("account.confirmPassword")}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
-      <button>${T("account.changePassword")}</button></form></section>
+      <button>${T("account.changePassword")}</button></form></section>` : ""}
+    <section><h2>${T("account.syncToken")}</h2><p>${T("account.syncTokenIntro")}</p>
+      <form action="/account" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="sync_token"><button>${T(hasSyncToken ? "account.syncTokenRenew" : "account.syncTokenCreate")}</button></form>${
+        hasSyncToken
+          ? `<form action="/account" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="sync_token_revoke"><button class="secondary">${T("account.syncTokenRevoke")}</button></form>`
+          : ""
+      }</section>
     <section><h2>${T("account.people")}</h2>${
       people.length
         ? `<p class="hint">${T("account.profileHint")}</p><ul>${people.map((u) => `<li>${e(u.name)} <button type="button" class="secondary" data-open-dialog="edit-user-${e(u.id)}">${T("common.edit")}</button></li>`).join("")}</ul>`

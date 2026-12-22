@@ -1,108 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { LocalSqlite } from "../sqlite.ts";
-import { handleApp, type AppEnv } from "../app.ts";
 import { commitBackup, exportBackup, stageBackup } from "../backup.ts";
-
-const ORIGIN = "https://local.test";
-
-/** A household with two people, one scale, and one unassigned reading. */
-async function household() {
-  const directory = mkdtempSync(join(tmpdir(), "yow-accounts-"));
-  const store = new LocalSqlite(join(directory, "accounts.sqlite3"));
-  const db = store.asD1();
-  const env: AppEnv = {
-    DB: db,
-    YOW_BOOTSTRAP_TOKEN: "dummy-test-bootstrap-token",
-  };
-  await db
-    .prepare(
-      "INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at) VALUES(1,'Jane','JAN',170,30,1,70,1),(2,'Bob','BOB',180,40,0,85,1)",
-    )
-    .run();
-  await db
-    .prepare(
-      "INSERT INTO scales(id,label,model,mac,secret) VALUES(1,'Bathroom','WBS03','020000000003','0123456789abcdef')",
-    )
-    .run();
-  const reading = (id: number, user: number | null, weight: number) =>
-    db
-      .prepare(
-        "INSERT INTO readings(id,scale_id,user_id,attribution,candidate_ids,attribstatus,meastime,time_quality,weight_value,weight_unit,measures_json,payload_hash,first_received_at,last_received_at) VALUES(?,1,?,'assigned','[]',0,1793000000,'trusted',?, -3,'[]',?,1,1)",
-      )
-      .bind(id, user, weight, createHash("sha256").update(`reading-${id}`).digest("hex"))
-      .run();
-  await reading(1, 1, 61000);
-  await reading(2, 2, 82000);
-  await reading(3, null, 99000);
-  return {
-    env,
-    db,
-    close: () => {
-      store.close();
-      rmSync(directory, { recursive: true, force: true });
-    },
-  };
-}
-
-/** A browser: keeps the cookie, follows the CSRF token. */
-function browser(env: AppEnv) {
-  let cookie = "";
-  const call = async (path: string, init: RequestInit = {}) => {
-    const response = await handleApp(
-      new Request(`${ORIGIN}${path}`, {
-        ...init,
-        headers: { ...(init.headers as object), Cookie: cookie },
-      }),
-      env,
-    );
-    const set = response.headers.get("set-cookie");
-    if (set) cookie = set.split(";")[0];
-    return response;
-  };
-  const csrf = async (path = "/login") =>
-    /name="_csrf" value="([a-f0-9]+)"/.exec(
-      await (await call(path)).text(),
-    )![1];
-  const post = async (
-    path: string,
-    fields: Record<string, string | string[]>,
-    from = "/account",
-  ) => {
-    const form = new URLSearchParams({ _csrf: await csrf(from) });
-    for (const [key, value] of Object.entries(fields))
-      for (const item of [value].flat()) form.append(key, item);
-    return call(path, { method: "POST", body: form });
-  };
-  const login = async (username: string, password: string) => {
-    const response = await post("/login", { username, password }, "/login");
-    return response;
-  };
-  return { call, post, login };
-}
-
-const location = (response: Response) => response.headers.get("location") ?? "";
-const PASSWORD = "admin-password-123";
-
-async function adminBrowser(env: AppEnv) {
-  const admin = browser(env);
-  await admin.post(
-    "/setup",
-    { step: "bootstrap", bootstrap_token: "dummy-test-bootstrap-token" },
-    "/setup",
-  );
-  const setup = await admin.post(
-    "/setup",
-    { step: "password", username: "owner", password: PASSWORD, confirm: PASSWORD },
-    "/setup",
-  );
-  assert.equal(setup.status, 303);
-  return admin;
-}
+import { handleApp } from "../app.ts";
+import { adminBrowser, browser, household, location, ORIGIN, PASSWORD } from "./helpers_accounts.ts";
 
 test("first-run setup creates the first administrator account", async () => {
   const h = await household();
@@ -644,7 +544,7 @@ test("the Sync API reads UTF-8 names and hides a short name shared with someone 
     assert.equal((await get(own, "1")).status, 200);
     assert.equal((await get(own, "2")).status, 404);
     assert.equal((await get(Buffer.from(`owner:${PASSWORD}`), "JAN")).status, 409);
-    await admin.post("/accounts", { username: "käthe", password: "latin1-pässwort", role: "admin" }, "/admin");
+    await admin.post("/accounts", { username: "käthe", password: "latin1-pässwort", role: "admin", see_all: "1" }, "/admin");
     assert.equal((await get(Buffer.from("käthe:latin1-pässwort", "latin1"), "1")).status, 200);
   } finally {
     h.close();
@@ -672,6 +572,64 @@ test("accounts rename themselves; names stay unique", async () => {
       true,
     );
     assert.match(location(await browser(h.env).login("jane", "jane-password-1")), /Invalid\+username/);
+  } finally {
+    h.close();
+  }
+});
+
+test("an administrator who narrows their own view only sees the chosen people, yet keeps admin rights", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    const own = (await h.db.prepare("SELECT id FROM accounts").first<{ id: number }>())!.id;
+    // Without the "see all" box and with Jane selected, the views follow.
+    const saved = await admin.post(`/accounts/${own}`, { people: "1" }, "/admin");
+    assert.match(location(saved), /Account\+saved/);
+    const dashboard = await (await admin.call("/")).text();
+    assert.match(dashboard, /Jane/);
+    assert.doesNotMatch(dashboard, /Bob/);
+    assert.equal((await admin.call("/users/1/readings")).status, 200);
+    // A person's own page stays open to administrators.
+    assert.equal((await admin.call("/users/2/readings")).status, 200);
+    const readings = await (await admin.call("/readings")).text();
+    assert.doesNotMatch(readings, /82\.0/);
+    // Management pages still list everyone, and admin actions are not narrowed.
+    assert.match(await (await admin.call("/users")).text(), /Bob/);
+    assert.equal((await admin.call("/admin")).status, 200);
+    const assigned = await admin.post("/readings/3/assign", { user_id: "2" }, "/readings");
+    assert.match(location(assigned), /Reading\+assigned/);
+    // The Sync API follows the same choice.
+    const get = (path: string) =>
+      handleApp(
+        new Request(`${ORIGIN}${path}`, {
+          headers: { Authorization: `Basic ${btoa(`owner:${PASSWORD}`)}` },
+        }),
+        h.env,
+      );
+    assert.equal((await get("/api/users/1/weights")).status, 200);
+    assert.equal((await get("/api/users/2/weights")).status, 404);
+    // Ticking "see all" again restores the full view.
+    await admin.post(`/accounts/${own}`, { see_all: "1" }, "/admin");
+    assert.match(await (await admin.call("/")).text(), /Bob/);
+    assert.equal((await get("/api/users/2/weights")).status, 200);
+  } finally {
+    h.close();
+  }
+});
+
+test("the readings page keeps the person column while a retired person's readings are listed", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await h.db.prepare("DELETE FROM readings WHERE id=3").run();
+    await h.db.prepare("UPDATE users SET active=0 WHERE id=2").run();
+    const both = await (await admin.call("/readings")).text();
+    assert.match(both, /href="\/users\/1\/readings">Jane</);
+    assert.match(both, /href="\/users\/2\/readings">Bob</);
+    // Only one person at all: the column says nothing.
+    await h.db.prepare("DELETE FROM readings WHERE user_id=2").run();
+    await h.db.prepare("DELETE FROM users WHERE id=2").run();
+    assert.doesNotMatch(await (await admin.call("/readings")).text(), /href="\/users\/1\/readings"/);
   } finally {
     h.close();
   }

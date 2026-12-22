@@ -107,6 +107,17 @@ values remain authoritative. The dashboard defaults to Weight; each other known
 metric becomes selectable after it first arrives, separately for each user's
 history. Unknown raw types remain accessible through the API.
 
+## OpenID Connect Sign-In
+
+Optional: sign in through a provider such as Pocket ID, Authentik or Keycloak.
+
+1. At the provider, create a client with a secret and the redirect URI shown under Admin → OIDC Sign-In (`https://<your-yow>/login/oidc/callback`).
+2. Enter the issuer URL, client ID and client secret there and enable OIDC sign-in.
+3. Give an account the e-mail address the provider reports as verified; its first login links the two. Or let YOW create accounts at the first login. Those see nothing until an administrator links people to them.
+
+- **Passwords:** accounts can work without one, but at least one administrator keeps a password as a fallback. Password sign-in for user accounts can be switched off; the Sync API then only takes their Sync token.
+- **Admin group:** if set, it decides the role at every OIDC login. Members become administrators, everyone else becomes a user, except the last administrator with a password. If the provider sends no groups, roles stay as they are. Some providers need an extra scope or mapping for the groups claim.
+
 ## Data And Backups
 
 Use Admin → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
@@ -115,7 +126,7 @@ Import uploads to bounded temporary staging (10 MiB / 25,000 rows), shows counts
 
 Backup import validates device models against the shared model registry, including WS-50 (`WBS02`). Earlier `WS50` device exports, backups and database records are normalised to `WBS02`. Merge and Replace retain linked readings and raw metrics; unknown model identifiers are rejected.
 
-The Sync API uses HTTP Basic. An account logs in with its own username and password and only reaches the people linked to it (administrators reach everyone). The legacy name `reader` keeps household-wide access with the Sync API password, or with an administrator's password while the Sync API is shared. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Unknown users, people outside the account's scope and errors return JSON.
+The Sync API uses HTTP Basic. An account logs in with its own username and password and only reaches the people linked to it (administrators reach everyone, unless they narrowed their view). The legacy name `reader` keeps household-wide access with the Sync API password, or with an administrator's password while the Sync API is shared. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Accounts without a password create a Sync token under Account and use it as the password. Unknown users, people outside the account's scope and errors return JSON.
 
 A [reading webhook](../contracts/webhooks/v1/README.md) can notify one URL that a
 new reading arrived and for which user, set on the Admin page under Sync API Password. The

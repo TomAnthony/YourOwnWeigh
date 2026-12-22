@@ -10,6 +10,18 @@ import {
   readingCandidateIds,
   refreshRecognitionWeight,
 } from "./recognition.ts";
+import {
+  authorizationUrl,
+  discover,
+  exchangeCode,
+  fetchUserinfo,
+  groupsOf,
+  normalizeIssuer,
+  pkce,
+  verifyIdToken,
+  type Claims,
+  type OidcConfig,
+} from "./oidc.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
 import {
   MAX_UPLOAD_BYTES,
@@ -29,6 +41,7 @@ import {
   firmwareWorkspace,
   scalesWorkspace,
   accountsSection,
+  oidcSection,
   settingsWorkspace,
   syncPage,
 } from "./integrated_ui.ts";
@@ -63,6 +76,7 @@ import {
 import {
   accountPage,
   dashboardPage,
+  syncTokenPage,
   escapeHtml,
   layout,
   loginPage,
@@ -90,6 +104,8 @@ export interface AppEnv {
   /** Keeps reading-webhook deliveries alive after the response (Workers). */
   waitUntil?: WebhookEnv["waitUntil"];
   webhookFetch?: WebhookEnv["webhookFetch"];
+  /** Fetch used for OIDC discovery, token and key requests (tests inject one). */
+  oidcFetch?: typeof fetch;
 }
 const SCALE_PATHS = new Set([
   "/once",
@@ -280,6 +296,8 @@ export type Account = {
   id: number;
   username: string;
   role: "admin" | "user";
+  /** Sees every person: an administrator who did not narrow their own view. */
+  all: boolean;
   userIds: number[];
 };
 async function browserSession(
@@ -349,9 +367,14 @@ async function currentAccount(
     session.auth_version !== Number((await setting(db, "auth_version")) ?? "0")
   )
     return null;
-  const account = await one<{ id: number; username: string; role: string }>(
+  const account = await one<{
+    id: number;
+    username: string;
+    role: string;
+    see_all: number;
+  }>(
     db,
-    "SELECT id,username,role FROM accounts WHERE id=? AND disabled=0",
+    "SELECT id,username,role,see_all FROM accounts WHERE id=? AND disabled=0",
     session.account_id,
   );
   if (!account) return null;
@@ -364,10 +387,12 @@ async function currentAccount(
     id: account.id,
     username: account.username,
     role: account.role === "admin" ? "admin" : "user",
+    all: account.role === "admin" && account.see_all === 1,
     userIds: people.map((row) => row.user_id),
   };
 }
-/** Admins see every person; other accounts only the people linked to them. */
+/** Person pages: administrators open every person, other accounts their own.
+ * An administrator's narrowed view only affects the overviews (`userScope`). */
 const canSeeUser = (account: Account, userId: number): boolean =>
   account.role === "admin" || account.userIds.includes(userId);
 /** Largest request body accepted for a path: uploads get more room. */
@@ -398,9 +423,319 @@ async function usesHealthSync(db: D1Database, userId: number) {
 }
 /** SQL fragment limiting `column` to the people an account may see. */
 const userScope = (account: Account, column: string): string =>
-  account.role === "admin"
+  account.all
     ? ""
     : ` AND ${column} IN (${account.userIds.map(Number).join(",") || "NULL"})`;
+type OidcSettings = {
+  enabled: boolean;
+  name: string;
+  issuer: string;
+  clientId: string;
+  hasSecret: boolean;
+  autoCreate: boolean;
+  /** Whether accounts with the role "user" may still sign in with a password. */
+  passwordUsers: boolean;
+  /** Members of this group are administrators; empty means roles are not synced. */
+  adminGroup: string;
+  groupsClaim: string;
+  scopes: string;
+  config: OidcConfig | null;
+};
+async function oidcSettings(db: D1Database): Promise<OidcSettings> {
+  const issuer = (await setting(db, "oidc_issuer")) ?? "";
+  const clientId = (await setting(db, "oidc_client_id")) ?? "";
+  const secret = (await setting(db, "oidc_client_secret")) ?? "";
+  const enabled =
+    (await setting(db, "oidc_enabled")) === "1" &&
+    !!issuer &&
+    !!clientId &&
+    !!secret;
+  return {
+    enabled,
+    name: (await setting(db, "oidc_name")) || "OIDC",
+    issuer,
+    clientId,
+    hasSecret: !!secret,
+    autoCreate: (await setting(db, "oidc_auto_create")) === "1",
+    passwordUsers: (await setting(db, "password_login_users")) !== "0",
+    adminGroup: (await setting(db, "oidc_admin_group")) ?? "",
+    groupsClaim: (await setting(db, "oidc_groups_claim")) || "groups",
+    scopes: (await setting(db, "oidc_scopes")) || "openid profile email",
+    config: enabled ? { issuer, clientId, clientSecret: secret } : null,
+  };
+}
+const peopleByName = async (db: D1Database, name: string): Promise<number[]> =>
+  (
+    await rows<{ id: number }>(
+      db,
+      "SELECT id FROM users WHERE LOWER(name)=LOWER(?) OR LOWER(short_name)=LOWER(?)",
+      name,
+      name,
+    )
+  ).map((row) => row.id);
+/**
+ * The scopes to request. When a group decides the role, a scope named like the
+ * claim is added if the provider lists it; others refuse unknown scopes.
+ */
+const oidcScope = (settings: OidcSettings, supported: string[]): string => {
+  const scopes = settings.scopes.split(/\s+/).filter(Boolean);
+  if (
+    settings.adminGroup &&
+    supported.includes(settings.groupsClaim) &&
+    !scopes.includes(settings.groupsClaim)
+  )
+    scopes.push(settings.groupsClaim);
+  return scopes.join(" ");
+};
+const oidcCookie = (value: string, maxAge: number, secure: boolean) =>
+  `yow_oidc=${value}; HttpOnly; ${secure ? "Secure; " : ""}SameSite=Lax; Path=/login/oidc; Max-Age=${maxAge}`;
+/** The account an OIDC identity signs in as: known subject, pre-provisioned name, or auto-created. */
+async function oidcAccount(
+  db: D1Database,
+  claims: Claims,
+  settings: OidcSettings,
+): Promise<number> {
+  const issuer = settings.issuer;
+  const known = await one<{ id: number; disabled: number }>(
+    db,
+    "SELECT id,disabled FROM accounts WHERE oidc_issuer=? AND oidc_subject=?",
+    issuer,
+    claims.sub,
+  );
+  if (known) {
+    if (known.disabled) throw new Error("This account is disabled");
+    return known.id;
+  }
+  // A prepared account is claimed only by the e-mail address the provider
+  // vouches for: users can often rename themselves, so preferred_username
+  // must not decide who gets an account.
+  const email =
+    claims.email_verified === true && typeof claims.email === "string"
+      ? claims.email.toLowerCase()
+      : "";
+  if (email) {
+    const expected = await one<{ id: number; disabled: number }>(
+      db,
+      "SELECT id,disabled FROM accounts WHERE oidc_subject IS NULL AND LOWER(oidc_username)=? ORDER BY disabled,id",
+      email,
+    );
+    if (expected?.disabled) throw new Error("This account is disabled");
+    if (expected) {
+      await run(
+        db,
+        "UPDATE accounts SET oidc_issuer=?,oidc_subject=? WHERE id=?",
+        issuer,
+        claims.sub,
+        expected.id,
+      );
+      return expected.id;
+    }
+  }
+  if (!settings.autoCreate)
+    throw new Error(
+      "No account is linked to this OIDC login. Ask an administrator.",
+    );
+  const base =
+    (
+      (typeof claims.preferred_username === "string" && claims.preferred_username) ||
+      (typeof claims.email === "string" && claims.email.split("@")[0]) ||
+      "user"
+    )
+      .replace(/[\s:\u0000-\u001f]+/gu, ".")
+      .slice(0, 60) || "user";
+  let username = base;
+  for (let n = 2; await one(db, "SELECT id FROM accounts WHERE username=?", username); n++)
+    username = `${base}${n}`;
+  await run(
+    db,
+    "INSERT INTO accounts(username,password_hash,role,oidc_issuer,oidc_subject,oidc_username,created_at) VALUES(?,NULL,'user',?,?,?,?)",
+    username,
+    issuer,
+    claims.sub,
+    email || null,
+    now(),
+  );
+  // New accounts start without people: an administrator links them.
+  return (await one<{ id: number }>(
+    db,
+    "SELECT id FROM accounts WHERE username=?",
+    username,
+  ))!.id;
+}
+/** Another active administrator with a password remains besides `accountId`. */
+async function otherPasswordAdminExists(
+  db: D1Database,
+  accountId: number,
+): Promise<boolean> {
+  return !!(await one(
+    db,
+    "SELECT 1 AS found FROM accounts WHERE role='admin' AND disabled=0 AND password_hash IS NOT NULL AND id<>? LIMIT 1",
+    accountId,
+  ));
+}
+/**
+ * The admin group decides the role at every OIDC login. Group names are
+ * compared exactly. A missing claim never changes a role (the caller passes
+ * null then), and the last administrator with a password is never demoted.
+ */
+async function syncAdminRole(
+  db: D1Database,
+  accountId: number,
+  groups: string[],
+  adminGroup: string,
+): Promise<void> {
+  const wanted = groups.includes(adminGroup) ? "admin" : "user";
+  const account = await one<{ role: string; password_hash: string | null }>(
+    db,
+    "SELECT role,password_hash FROM accounts WHERE id=?",
+    accountId,
+  );
+  if (!account || account.role === wanted) return;
+  if (
+    wanted === "user" &&
+    account.password_hash !== null &&
+    !(await otherPasswordAdminExists(db, accountId))
+  )
+    return;
+  await run(db, "UPDATE accounts SET role=? WHERE id=?", wanted, accountId);
+}
+async function oidcRoute(
+  request: Request,
+  env: AppEnv,
+  db: D1Database,
+  url: URL,
+): Promise<Response> {
+  const settings = await oidcSettings(db);
+  const secure = url.protocol === "https:";
+  const fail = (message: string) =>
+    redirect("/login", message, undefined);
+  if (!settings.config) return fail("OIDC sign-in is not enabled");
+  const redirectUri = `${url.origin}/login/oidc/callback`;
+  try {
+    if (url.pathname === "/login/oidc") {
+      const d = await discover(settings.config.issuer, env.oidcFetch);
+      const state = randomHex(24);
+      const nonce = randomHex(24);
+      const { verifier, challenge } = await pkce();
+      await db.batch([
+        db.prepare("DELETE FROM oidc_logins WHERE expires_at<=?").bind(now()),
+        db
+          .prepare(
+            "INSERT INTO oidc_logins(state_hash,nonce,verifier,expires_at) VALUES(?,?,?,?)",
+          )
+          .bind(await digest(state), nonce, verifier, now() + 600),
+      ]);
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: authorizationUrl(
+            d,
+            settings.config,
+            redirectUri,
+            state,
+            nonce,
+            challenge,
+            oidcScope(settings, d.scopes_supported),
+          ),
+          "Cache-Control": "no-store",
+          "Set-Cookie": oidcCookie(state, 600, secure),
+        },
+      });
+    }
+    // Callback: only the browser that started the login may finish it.
+    if (await authLimit(db, request, "oidc"))
+      return fail("Too many attempts; try again in ten minutes");
+    const state = url.searchParams.get("state") ?? "";
+    const code = url.searchParams.get("code") ?? "";
+    const cookie =
+      /(?:^|;\s*)yow_oidc=([a-f0-9]{48})(?:;|$)/.exec(
+        request.headers.get("Cookie") ?? "",
+      )?.[1] ?? "";
+    const login = state
+      ? await one<{ nonce: string; verifier: string }>(
+          db,
+          "SELECT nonce,verifier FROM oidc_logins WHERE state_hash=? AND expires_at>?",
+          await digest(state),
+          now(),
+        )
+      : null;
+    // The state is single-use whatever happens next.
+    if (state)
+      await run(
+        db,
+        "DELETE FROM oidc_logins WHERE state_hash=?",
+        await digest(state),
+      );
+    // Cancelled or refused at the provider: not a failed attempt here.
+    if (url.searchParams.has("error"))
+      return fail("OIDC sign-in failed; start again");
+    // RFC 9207: a response that names another issuer is not for this login.
+    const responseIssuer = url.searchParams.get("iss");
+    if (
+      !login ||
+      !code ||
+      !equal(cookie, state) ||
+      (responseIssuer !== null &&
+        responseIssuer.replace(/\/+$/, "") !== settings.config.issuer)
+    )
+      // Not counted: any website can send a browser here without a valid state.
+      return fail("OIDC sign-in failed; start again");
+    const d = await discover(settings.config.issuer, env.oidcFetch);
+    const tokens = await exchangeCode(
+      d,
+      settings.config,
+      redirectUri,
+      code,
+      login.verifier,
+      env.oidcFetch,
+    );
+    const claims = await verifyIdToken(
+      tokens.idToken,
+      d,
+      settings.config,
+      login.nonce,
+      env.oidcFetch,
+    );
+    // Many providers put only the subject into the ID token and the rest into
+    // UserInfo. E-mail and its verified flag always come from the same source.
+    let groups = settings.adminGroup ? groupsOf(claims, settings.groupsClaim) : null;
+    if (
+      tokens.accessToken &&
+      (claims.email_verified === undefined || (settings.adminGroup && groups === null))
+    ) {
+      const info = await fetchUserinfo(d, tokens.accessToken, claims.sub, env.oidcFetch);
+      if (claims.email_verified === undefined && typeof info.email === "string") {
+        claims.email = info.email;
+        claims.email_verified = info.email_verified === true;
+      }
+      if (claims.preferred_username === undefined && typeof info.preferred_username === "string")
+        claims.preferred_username = info.preferred_username;
+      if (settings.adminGroup && groups === null) groups = groupsOf(info, settings.groupsClaim);
+    }
+    const accountId = await oidcAccount(db, claims, settings);
+    if (groups !== null) await syncAdminRole(db, accountId, groups, settings.adminGroup);
+    await authLimit(db, request, "oidc", false);
+    const { row } = await browserSession(db, request);
+    const session = await rotateSession(db, row, accountId, secure);
+    // A page instead of a redirect: the SameSite=Strict session cookie is not
+    // sent while the navigation still started on the identity provider's site.
+    const response = html(
+      `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>YourOwnWeigh</title><p><a href="/">Continue</a></p>`,
+      200,
+      session,
+    );
+    response.headers.append("Set-Cookie", oidcCookie("", 0, secure));
+    return response;
+  } catch (error) {
+    await authLimit(db, request, "oidc", true);
+    // Network and parser errors may quote the provider's answer; keep those out.
+    return fail(
+      error instanceof Error && error.constructor === Error
+        ? safeError(error)
+        : "OIDC sign-in failed; start again",
+    );
+  }
+}
 function validUsername(value: string): string {
   const name = value.trim();
   if (!name || name.length > 64 || /[\s:\u0000-\u001f]/u.test(name))
@@ -1191,14 +1526,26 @@ async function syncScope(
   const account = await one<{
     id: number;
     role: string;
+    see_all: number;
     password_hash: string | null;
+    sync_token_hash: string | null;
   }>(
     db,
-    "SELECT id,role,password_hash FROM accounts WHERE username=? AND disabled=0",
+    "SELECT id,role,see_all,password_hash,sync_token_hash FROM accounts WHERE username=? AND disabled=0",
     name,
   );
-  if (account && (await passwordMatches(password, account.password_hash))) {
-    if (account.role === "admin") return { all: true };
+  // The Sync token always works; the password only while it may sign in at all.
+  const oidc = await oidcSettings(db);
+  const passwordAllowed =
+    account?.role === "admin" || !oidc.enabled || oidc.passwordUsers;
+  if (
+    account &&
+    ((passwordAllowed &&
+      (await passwordMatches(password, account.password_hash))) ||
+      (!!account.sync_token_hash &&
+        equal(await digest(password), account.sync_token_hash)))
+  ) {
+    if (account.role === "admin" && account.see_all === 1) return { all: true };
     const people = await rows<{ user_id: number }>(
       db,
       "SELECT user_id FROM account_users WHERE account_id=?",
@@ -1905,6 +2252,11 @@ export async function handleApp(
       ? env.bridgeRequest(request, null)
       : json({ error: "Bridge is unavailable" }, 503);
   }
+  if (
+    method === "GET" &&
+    (path === "/login/oidc" || path === "/login/oidc/callback")
+  )
+    return oidcRoute(request, env, db, url);
   const adminConfigured = await adminExists(db);
   if (!cookieValue(request) && path !== "/setup" && path !== "/login") {
     return redirect(adminConfigured ? "/login" : "/setup");
@@ -2171,6 +2523,25 @@ export async function handleApp(
     const submitted = await request.formData();
     if (!equal(formText(submitted, "_csrf"), csrf))
       return new Response("Invalid CSRF token", { status: 403 });
+    if (
+      account &&
+      path === "/account" &&
+      formText(submitted, "purpose") === "sync_token"
+    ) {
+      // Shown once: only a hash is stored.
+      const token = `yow_${randomHex(24)}`;
+      await run(
+        db,
+        "UPDATE accounts SET sync_token_hash=? WHERE id=?",
+        await digest(token),
+        account.id,
+      );
+      return page(
+        t("nav.account"),
+        syncTokenPage(token, account.username, language),
+        "/account",
+      );
+    }
     return browserPost(
       request,
       db,
@@ -2182,6 +2553,7 @@ export async function handleApp(
       env.YOW_BOOTSTRAP_TOKEN,
       env.captureWithings,
       env,
+      env.oidcFetch,
     );
   }
   if (method !== "GET")
@@ -2194,10 +2566,20 @@ export async function handleApp(
     );
   }
   if (path === "/setup") return go("/login");
-  if (path === "/login")
-    return loggedIn
-      ? go("/")
-      : page(t("auth.signIn"), loginPage(csrf, t));
+  if (path === "/login") {
+    if (loggedIn) return go("/");
+    const oidc = await oidcSettings(db);
+    return page(
+      t("auth.signIn"),
+      loginPage(
+        csrf,
+        t,
+        oidc.enabled
+          ? { name: oidc.name, passwordUsers: oidc.passwordUsers }
+          : undefined,
+      ),
+    );
+  }
   if (!account) return go("/login");
   if (
     !isAdmin &&
@@ -2205,7 +2587,8 @@ export async function handleApp(
     !/^\/users\/\d+\/readings$/.test(path)
   )
     return go("/", "Administrator access required");
-  if (path === "/admin")
+  if (path === "/admin") {
+    const oidc = await oidcSettings(db);
     return page(
       t("nav.admin"),
       `<section class="page-heading"><h1>${escapeHtml(t("nav.admin"))}</h1></section>` +
@@ -2224,15 +2607,24 @@ export async function handleApp(
           csrf,
           await rows(
             db,
-            "SELECT id,username,role,disabled FROM accounts ORDER BY username",
+            "SELECT id,username,role,disabled,see_all,oidc_username,oidc_subject IS NOT NULL AS oidc_linked,password_hash IS NOT NULL AS has_password FROM accounts ORDER BY username",
           ),
           await accountLinks(db),
           await rows(db, "SELECT id,name FROM users ORDER BY name,id"),
           account.id,
           language,
+          oidc.enabled,
+        ) +
+        oidcSection(
+          csrf,
+          // The card shows the switch as saved, also while settings are missing.
+          { ...oidc, enabled: (await setting(db, "oidc_enabled")) === "1" },
+          `${url.origin}/login/oidc/callback`,
+          language,
         ),
       "/admin",
     );
+  }
   if (path === "/account")
     return page(
       t("nav.account"),
@@ -2245,6 +2637,16 @@ export async function handleApp(
         csrf,
         language,
         (await setting(db, "display_weight_unit")) ?? "kg",
+        !!(await one(
+          db,
+          "SELECT 1 AS found FROM accounts WHERE id=? AND sync_token_hash IS NOT NULL",
+          account.id,
+        )),
+        !!(await one(
+          db,
+          "SELECT 1 AS found FROM accounts WHERE id=? AND password_hash IS NOT NULL",
+          account.id,
+        )),
       ),
       "/account",
     );
@@ -2280,7 +2682,7 @@ export async function handleApp(
         (await setting(db, "display_weight_unit")) ?? "kg",
         await rows(
           db,
-          isAdmin
+          account.all
             ? "SELECT label,model,battery_level,last_session_at FROM scales ORDER BY label,id"
             : `SELECT DISTINCT s.id,s.label,s.model,s.battery_level,s.last_session_at FROM scales s JOIN scale_users su ON su.scale_id=s.id WHERE 1=1${userScope(account, "su.user_id")} ORDER BY s.label,s.id`,
         ),
@@ -2294,21 +2696,21 @@ export async function handleApp(
   if (path === "/readings") {
     const metrics = await observedMetrics(
       db,
-      isAdmin ? undefined : { userIds: account.userIds, unassigned: true },
+      account.all ? undefined : { userIds: account.userIds, unassigned: true },
     );
     const metric =
       metrics.find((m) => m.type === Number(url.searchParams.get("metric")))
         ?.type ?? 1;
     const users = await rows(
       db,
-      `SELECT id,name,active FROM users WHERE 1=1${userScope(account, "id")} ORDER BY name,id`,
+      `SELECT id,name,active FROM users WHERE 1=1${isAdmin ? "" : userScope(account, "id")} ORDER BY name,id`,
     );
     const readings = await rows(
       db,
       `SELECT r.*,s.label AS scale_label,u.name AS user_name,
       h.synced_at AS health_sync_acknowledged_at FROM readings r JOIN scales s ON s.id=r.scale_id
       LEFT JOIN users u ON u.id=r.user_id LEFT JOIN health_sync_receipts h ON h.reading_id=r.id AND h.user_id=r.user_id
-      WHERE ${readingHasMetricSql(metric)}${isAdmin ? "" : ` AND (r.user_id IS NULL OR r.user_id IN (${account.userIds.map(Number).join(",") || "NULL"}))`}
+      WHERE ${readingHasMetricSql(metric)}${account.all ? "" : account.userIds.length ? ` AND (r.user_id IS NULL OR r.user_id IN (${account.userIds.map(Number).join(",")}))` : " AND 0"}
       ORDER BY ${readingOrder} LIMIT 10`,
       ...(metric === 1 ? [] : [metric]),
     );
@@ -2324,6 +2726,12 @@ export async function handleApp(
         language,
         severalScales(await scaleCount(db)),
         isAdmin,
+        (
+          await one<{ count: number }>(
+            db,
+            `SELECT COUNT(*) AS count FROM users WHERE 1=1${userScope(account, "id")}`,
+          )
+        )?.count ?? 0,
       ),
       "/readings",
     );
@@ -2597,16 +3005,12 @@ const linkPeople = (db: D1Database, accountId: number, ids: number[]) =>
       .prepare("INSERT OR IGNORE INTO account_users(account_id,user_id) VALUES(?,?)")
       .bind(accountId, id),
   );
-/** Another active administrator besides `accountId` must remain. */
-async function otherAdminExists(
-  db: D1Database,
-  accountId: number,
-): Promise<boolean> {
-  return !!(await one(
-    db,
-    "SELECT 1 AS found FROM accounts WHERE role='admin' AND disabled=0 AND id<>? LIMIT 1",
-    accountId,
-  ));
+/** The verified e-mail an OIDC login must report to claim a prepared account. */
+function oidcEmail(form: FormData): string {
+  const email = formText(form, "oidc_username").trim().toLowerCase();
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email)))
+    throw new Error("Enter the e-mail address the OIDC provider reports");
+  return email;
 }
 /** Admin-only account management: create, edit and delete. */
 async function accountsPost(
@@ -2619,15 +3023,28 @@ async function accountsPost(
   if (path === "/accounts") {
     const username = validUsername(formText(form, "username"));
     const role = formText(form, "role") === "admin" ? "admin" : "user";
-    const encoded = await passwordHash(formText(form, "password"));
+    const oidcName = oidcEmail(form);
+    const password = formText(form, "password");
+    // Without a password the account signs in through OIDC only.
+    if (!password) {
+      if (role === "admin" && !(await otherPasswordAdminExists(db, -1)))
+        throw new Error("At least one administrator must have a password");
+      if (!oidcName || !(await oidcSettings(db)).enabled)
+        throw new Error(
+          "A password, or an OIDC e-mail with OIDC enabled, is required",
+        );
+    }
+    const encoded = password ? await passwordHash(password) : null;
     if (await one(db, "SELECT id FROM accounts WHERE username=?", username))
       throw new Error("Username is already taken");
     await run(
       db,
-      "INSERT INTO accounts(username,password_hash,role,created_at) VALUES(?,?,?,?)",
+      "INSERT INTO accounts(username,password_hash,role,see_all,oidc_username,created_at) VALUES(?,?,?,?,?,?)",
       username,
       encoded,
       role,
+      formText(form, "see_all") === "1" ? 1 : 0,
+      oidcName || null,
       now(),
     );
     const created = (await one<{ id: number }>(
@@ -2638,14 +3055,7 @@ async function accountsPost(
     let people = await existingPeople(db, form);
     // Nobody picked: link the people whose name or short name equals the username.
     if (!people.length && role === "user")
-      people = (
-        await rows<{ id: number }>(
-          db,
-          "SELECT id FROM users WHERE LOWER(name)=LOWER(?) OR LOWER(short_name)=LOWER(?)",
-          username,
-          username,
-        )
-      ).map((row) => row.id);
+      people = await peopleByName(db, username);
     if (people.length) await db.batch(linkPeople(db, created.id, people));
     return go(
       "/admin",
@@ -2656,17 +3066,24 @@ async function accountsPost(
   }
   const match = /^\/accounts\/(\d+)(\/delete)?$/.exec(path)!;
   const id = Number(match[1]);
-  const target = await one<{ id: number; role: string; disabled: number }>(
+  const target = await one<{
+    id: number;
+    role: string;
+    disabled: number;
+    password_hash: string | null;
+    oidc_subject: string | null;
+    oidc_username: string | null;
+  }>(
     db,
-    "SELECT id,role,disabled FROM accounts WHERE id=?",
+    "SELECT id,role,disabled,password_hash,oidc_subject,oidc_username FROM accounts WHERE id=?",
     id,
   );
   if (!target) return new Response("Not Found", { status: 404 });
   const own = id === self.id;
   if (match[2]) {
     if (own) throw new Error("You cannot change your own role, block or delete your own account here");
-    if (target.role === "admin" && !(await otherAdminExists(db, id)))
-      throw new Error("There must be at least one active administrator");
+    if (target.role === "admin" && !(await otherPasswordAdminExists(db, id)))
+      throw new Error("At least one administrator must have a password");
     await db.batch([
       db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
       db.prepare("DELETE FROM accounts WHERE id=?").bind(id),
@@ -2682,20 +3099,72 @@ async function accountsPost(
   if (
     target.role === "admin" &&
     (role !== "admin" || disabled) &&
-    !(await otherAdminExists(db, id))
+    !(await otherPasswordAdminExists(db, id))
   )
-    throw new Error("There must be at least one active administrator");
+    throw new Error("At least one administrator must have a password");
   // Your own password changes on the account page, which keeps this session.
   const password = own ? "" : formText(form, "password");
   const encoded = password ? await passwordHash(password) : null;
+  // The form only has this field while OIDC is enabled; otherwise keep the value.
+  const oidcName = form.has("oidc_username")
+    ? oidcEmail(form)
+    : target.oidc_username;
+  const removePassword = formText(form, "remove_password") === "1";
+  if (removePassword && password)
+    throw new Error("Choose either a new password or removing the password");
+  const unlink = formText(form, "unlink_oidc") === "1";
+  if (
+    removePassword &&
+    (!(oidcName || (target.oidc_subject && !unlink)) ||
+      !(await oidcSettings(db)).enabled)
+  )
+    throw new Error(
+      "A password can only be removed when OIDC is enabled and the account has an OIDC login",
+    );
+  if (
+    role === "admin" &&
+    (removePassword || (!password && !target.password_hash)) &&
+    !(await otherPasswordAdminExists(db, id))
+  )
+    throw new Error("At least one administrator must have a password");
   await db.batch([
     db
-      .prepare("UPDATE accounts SET role=?,disabled=? WHERE id=?")
-      .bind(role, disabled, id),
+      .prepare(
+        "UPDATE accounts SET role=?,disabled=?,see_all=?,oidc_username=? WHERE id=?",
+      )
+      .bind(
+        role,
+        disabled,
+        formText(form, "see_all") === "1" ? 1 : 0,
+        oidcName || null,
+        id,
+      ),
+    ...(unlink
+      ? [
+          db
+            .prepare(
+              "UPDATE accounts SET oidc_issuer=NULL,oidc_subject=NULL,sync_token_hash=NULL WHERE id=?",
+            )
+            .bind(id),
+          ...(own
+            ? []
+            : [db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id)]),
+        ]
+      : []),
+    ...(removePassword
+      ? [
+          db
+            .prepare("UPDATE accounts SET password_hash=NULL WHERE id=?")
+            .bind(id),
+          db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
+        ]
+      : []),
     ...(encoded
       ? [
           db
-            .prepare("UPDATE accounts SET password_hash=? WHERE id=?")
+            .prepare(
+              "UPDATE accounts SET password_hash=?,sync_token_hash=NULL WHERE id=?",
+            )
             .bind(encoded, id),
           db.prepare("DELETE FROM admin_sessions WHERE account_id=?").bind(id),
         ]
@@ -2716,6 +3185,7 @@ async function browserPost(
   bootstrapToken?: string,
   captureWithings?: (scale: Row) => Promise<string>,
   webhooks: WebhookEnv = { DB: db },
+  oidcFetch?: typeof fetch,
 ): Promise<Response> {
   const go = (location: string, message = "", replacement = cookie) =>
     redirect(location, message, replacement);
@@ -2809,13 +3279,20 @@ async function browserPost(
     if (!(await adminExists(db))) return go("/setup");
     if (await authLimit(db, request, "login"))
       return go("/login", "Too many attempts; try again in ten minutes");
-    const candidate = await one<{ id: number; password_hash: string | null }>(
+    const candidate = await one<{
+      id: number;
+      role: string;
+      password_hash: string | null;
+    }>(
       db,
-      "SELECT id,password_hash FROM accounts WHERE username=? AND disabled=0",
+      "SELECT id,role,password_hash FROM accounts WHERE username=? AND disabled=0",
       formText(form, "username").trim(),
     );
+    const oidc = await oidcSettings(db);
     if (
       !candidate ||
+      // Administrators always keep the password as a fallback.
+      (candidate.role !== "admin" && oidc.enabled && !oidc.passwordUsers) ||
       !(await passwordMatches(
         formText(form, "password"),
         candidate.password_hash,
@@ -2851,6 +3328,14 @@ async function browserPost(
   let userErrorPage = account.role === "admin" ? "/users" : "/account";
   try {
     if (path === "/account") {
+      if (formText(form, "purpose") === "sync_token_revoke") {
+        await run(
+          db,
+          "UPDATE accounts SET sync_token_hash=NULL WHERE id=?",
+          account.id,
+        );
+        return go("/account", "Sync token revoked");
+      }
       if (formText(form, "purpose") === "username") {
         const username = validUsername(formText(form, "username"));
         if (
@@ -2872,6 +3357,59 @@ async function browserPost(
       }
       await changeOwnPassword(db, account, session, form);
       return go("/account", "Password changed; other sessions were signed out");
+    }
+    if (path === "/oidc") {
+      const enabled = formText(form, "enabled") === "1";
+      const issuerText = formText(form, "issuer").trim();
+      const issuer = issuerText ? normalizeIssuer(issuerText) : "";
+      const clientId = formText(form, "client_id").trim().slice(0, 256);
+      const secret =
+        formText(form, "client_secret") ||
+        (await setting(db, "oidc_client_secret")) ||
+        "";
+      if (enabled) {
+        if (!issuer || !clientId || !secret)
+          throw new Error("OIDC needs an issuer, a client ID and a client secret");
+        await discover(issuer, oidcFetch);
+      }
+      await db.batch([
+        saveSetting(db, "oidc_enabled", enabled ? "1" : "0"),
+        saveSetting(
+          db,
+          "oidc_name",
+          formText(form, "name").trim().slice(0, 40) || "OIDC",
+        ),
+        saveSetting(db, "oidc_issuer", issuer),
+        saveSetting(db, "oidc_client_id", clientId),
+        saveSetting(db, "oidc_client_secret", secret),
+        saveSetting(
+          db,
+          "oidc_auto_create",
+          formText(form, "auto_create") === "1" ? "1" : "0",
+        ),
+        saveSetting(
+          db,
+          "password_login_users",
+          formText(form, "password_users") === "1" ? "1" : "0",
+        ),
+        saveSetting(
+          db,
+          "oidc_admin_group",
+          formText(form, "admin_group").trim().slice(0, 200),
+        ),
+        saveSetting(
+          db,
+          "oidc_groups_claim",
+          formText(form, "groups_claim").trim().slice(0, 64) || "groups",
+        ),
+        saveSetting(
+          db,
+          "oidc_scopes",
+          formText(form, "scopes").trim().slice(0, 200) ||
+            "openid profile email",
+        ),
+      ]);
+      return go("/admin", "OIDC settings saved");
     }
     if (path === "/accounts" || /^\/accounts\/\d+(\/delete)?$/.test(path))
       return await accountsPost(db, path, form, account, go);
@@ -3703,7 +4241,7 @@ async function browserPost(
     }
     return new Response("Not Found", { status: 404 });
   } catch (error) {
-    const destination = ["/settings", "/preferences"].includes(path) ||
+    const destination = ["/settings", "/preferences", "/oidc"].includes(path) ||
       path.startsWith("/accounts")
       ? "/admin"
       : path.startsWith("/scales")
