@@ -31,7 +31,8 @@ export async function withingsPost(
     `${WITHINGS_ORIGIN}/${path}?appliver=${query.currentFirmware}&appname=${query.appName}&apppfm=device`,
     {
       method: "POST",
-      redirect: "error",
+      // Workers refuse "error"; a redirect fails the status check below.
+      redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",

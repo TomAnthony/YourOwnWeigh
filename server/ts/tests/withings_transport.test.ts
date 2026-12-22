@@ -11,7 +11,7 @@ test("shared migration uses public HTTPS and rejects redirects and errors", asyn
       calls++;
       assert.equal(new URL(String(url)).origin, "https://scalews.withings.net");
       assert.equal(WITHINGS_ORIGIN, new URL(String(url)).origin);
-      assert.equal(init?.redirect, "error");
+      assert.equal(init?.redirect, "manual");
       assert.equal(init?.method, "POST");
       assert.equal("dispatcher" in (init ?? {}), false);
       return Response.json({ status: 0, body: [] });
