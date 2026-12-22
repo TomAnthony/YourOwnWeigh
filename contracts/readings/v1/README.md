@@ -3,6 +3,9 @@
 Use HTTP Basic authentication with username `reader` and the household Sync API
 password. A user reference is a numeric ID or an unambiguous three-letter name.
 
+To learn about new readings without polling, set a
+[reading webhook](../../webhooks/v1/README.md).
+
 ```sh
 curl --user reader 'https://YOUR_SERVER/api/users/ALX/readings?since=2026-01-01&limit=100'
 ```

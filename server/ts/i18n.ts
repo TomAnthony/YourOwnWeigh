@@ -331,6 +331,19 @@ const en = {
   "settings.importHint":
     "Your current passwords stay unless you explicitly choose to restore access settings.",
   "settings.reviewImport": "Review Import",
+  "settings.webhook": "Reading Webhook",
+  "settings.webhookIntro":
+    "Notify another service on your network, such as Home Assistant, when a new reading arrives, so it can fetch it from the Readings API. The notification says only the event and which user; no measurements are sent. Leave blank to turn it off.",
+  "settings.webhookUrl": "Webhook URL",
+  "settings.webhookSave": "Save Webhook",
+  "settings.webhookTest": "Send Test",
+  "settings.webhookHint":
+    "The URL acts as a password for the receiver; it is not included in database exports.",
+  "settings.webhookNothingSent": "Nothing has been sent yet.",
+  "settings.webhookDelivered": "Last delivery {time}: delivered ({result}).",
+  "settings.webhookFailed": "Last delivery {time}: failed ({result}).",
+  "settings.webhookTimedOut": "timed out",
+  "settings.webhookUnreachable": "connection failed",
   "settings.currentAdmin": "Current Admin Password",
   "settings.newPassword": "New Password",
   "settings.confirmPassword": "Confirm Password",
@@ -503,6 +516,15 @@ const en = {
     "User retired; historical readings remain",
   "msg.userUpdatedRosterEditsWillBe":
     "User updated; roster edits will be sent to supported scales on their next connection",
+  "msg.saveAWebhookUrlFirst": "Save a webhook URL first",
+  "msg.testWebhookDelivered": "Test webhook delivered (HTTP {status})",
+  "msg.testWebhookFailedStatus": "Test webhook failed: HTTP {status}",
+  "msg.testWebhookTimedOut": "Test webhook failed: timed out",
+  "msg.testWebhookUnreachable": "Test webhook failed: connection failed",
+  "msg.webhookRemoved": "Webhook removed",
+  "msg.webhookSaved": "Webhook saved",
+  "msg.webhookUrlMustBeHttp":
+    "Webhook URL must be an http:// or https:// address without a username or password",
   "msg.withingsImportIsUnavailable": "Withings import is unavailable",
   "msg.withingsImportUnavailable": "Withings import unavailable",
   "msg.displaySettingsSaved": "Display settings saved",
@@ -1077,6 +1099,21 @@ const de: Record<MessageKey, string> = {
   "settings.importHint":
     "Deine aktuellen Passwörter bleiben erhalten, außer du stellst die Zugangseinstellungen ausdrücklich wieder her.",
   "settings.reviewImport": "Import prüfen",
+  "settings.webhook": "Webhook für Messungen",
+  "settings.webhookIntro":
+    "Benachrichtigt einen anderen Dienst in deinem Netzwerk, z. B. Home Assistant, sobald eine neue Messung eintrifft, damit er sie über die Readings-API abrufen kann. Die Nachricht nennt nur das Ereignis und die Person; Messwerte werden nicht gesendet. Leer lassen, um den Webhook auszuschalten.",
+  "settings.webhookUrl": "Webhook-URL",
+  "settings.webhookSave": "Webhook speichern",
+  "settings.webhookTest": "Test senden",
+  "settings.webhookHint":
+    "Die URL wirkt beim Empfänger wie ein Passwort; sie ist nicht im Datenbank-Export enthalten.",
+  "settings.webhookNothingSent": "Bisher wurde nichts gesendet.",
+  "settings.webhookDelivered":
+    "Letzte Zustellung {time}: zugestellt ({result}).",
+  "settings.webhookFailed":
+    "Letzte Zustellung {time}: fehlgeschlagen ({result}).",
+  "settings.webhookTimedOut": "Zeitüberschreitung",
+  "settings.webhookUnreachable": "Verbindung fehlgeschlagen",
   "settings.currentAdmin": "Aktuelles Admin-Passwort",
   "settings.newPassword": "Neues Passwort",
   "settings.confirmPassword": "Passwort bestätigen",
@@ -1265,6 +1302,16 @@ const de: Record<MessageKey, string> = {
     "Person deaktiviert; bisherige Messungen bleiben erhalten",
   "msg.userUpdatedRosterEditsWillBe":
     "Person aktualisiert; Änderungen an der Personenliste gehen bei der nächsten Verbindung an unterstützte Waagen",
+  "msg.saveAWebhookUrlFirst": "Speichere zuerst eine Webhook-URL",
+  "msg.testWebhookDelivered": "Test-Webhook zugestellt (HTTP {status})",
+  "msg.testWebhookFailedStatus": "Test-Webhook fehlgeschlagen: HTTP {status}",
+  "msg.testWebhookTimedOut": "Test-Webhook fehlgeschlagen: Zeitüberschreitung",
+  "msg.testWebhookUnreachable":
+    "Test-Webhook fehlgeschlagen: Verbindung fehlgeschlagen",
+  "msg.webhookRemoved": "Webhook entfernt",
+  "msg.webhookSaved": "Webhook gespeichert",
+  "msg.webhookUrlMustBeHttp":
+    "Die Webhook-URL muss mit http:// oder https:// beginnen und darf keinen Benutzernamen und kein Passwort enthalten",
   "msg.withingsImportIsUnavailable": "Der Withings-Import ist nicht verfügbar",
   "msg.withingsImportUnavailable": "Withings-Import nicht verfügbar",
   "msg.displaySettingsSaved": "Anzeigeeinstellungen gespeichert",
