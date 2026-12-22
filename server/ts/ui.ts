@@ -74,9 +74,9 @@ export function severalScales(count: number): boolean {
 export function scaleBatteries(
   scales: Row[],
   language: Language = "en",
+  named = severalScales(scales.length),
 ): string {
   const t = translator(language);
-  const named = severalScales(scales.length);
   const badges = scales
     .map((s) => {
       const level = batteryOf(s);
@@ -267,14 +267,15 @@ export function dashboardPage(
   unit: string,
   scales: Row[] = [],
   language: Language = "en",
+  showScale = severalScales(scales.length),
+  isAdmin = true,
 ): string {
   const t = translator(language);
-  const showScale = severalScales(scales.length);
   const selections = Object.fromEntries(
     cards.map(({ user, metric = 1 }) => [`metric_${user.id}`, metric]),
   );
   return `<section class="page-heading"><div><h1>${e(t("nav.dashboard"))}</h1></div><a class="button secondary" href="/readings">${e(t("dashboard.viewAllReadings"))}</a></section>
-  ${scaleBatteries(scales, language)}${
+  ${scaleBatteries(scales, language, showScale)}${
     cards.length
       ? `<div class="cards">${cards
           .map(
@@ -294,7 +295,9 @@ export function dashboardPage(
     }</section>`,
           )
           .join("")}</div>`
-      : `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
+      : isAdmin
+        ? `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
+        : `<section><p class="empty">${e(t("account.noPeople"))}</p></section>`
   }`;
 }
 /** Scale user IDs of a reading that no local user has yet, retired users

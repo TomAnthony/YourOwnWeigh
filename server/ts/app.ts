@@ -2127,6 +2127,8 @@ export async function handleApp(
             : `SELECT DISTINCT s.id,s.label,s.model,s.battery_level,s.last_session_at FROM scales s JOIN scale_users su ON su.scale_id=s.id WHERE 1=1${userScope(account, "su.user_id")} ORDER BY s.label,s.id`,
         ),
         language,
+        severalScales(await scaleCount(db)),
+        isAdmin,
       ),
       "/",
     );
@@ -2362,6 +2364,7 @@ export async function handleApp(
         ),
         language,
         account.username,
+        isAdmin,
       ),
       "/sync",
     );
@@ -2681,6 +2684,8 @@ async function browserPost(
   )
     return go("/", "Administrator access required");
 
+  // Where an error on /users/:id returns to: profiles are edited on the account page.
+  let userErrorPage = account.role === "admin" ? "/users" : "/account";
   try {
     if (path === "/account") {
       if (formText(form, "purpose") === "username") {
@@ -3332,6 +3337,7 @@ async function browserPost(
       // The account page edits the profile only, also for administrators:
       // its form has no scale or screen fields, so they must stay untouched.
       if (account.role !== "admin" || formText(form, "purpose") === "profile") {
+        userErrorPage = "/account";
         const profile = parsedUser(form);
         await assertChangedShortNameFree(db, id, profile.short);
         await run(
@@ -3539,9 +3545,7 @@ async function browserPost(
       : path.startsWith("/scales")
       ? "/scales"
       : path.startsWith("/users")
-        ? account.role === "admin"
-          ? "/users"
-          : "/account"
+        ? userErrorPage
         : path.startsWith("/readings")
           ? "/readings"
           : path;

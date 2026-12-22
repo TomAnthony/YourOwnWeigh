@@ -276,6 +276,10 @@ test("an administrator editing a profile on the account page keeps scales and ow
       "Jane D.",
     );
     assert.ok(await h.db.prepare("SELECT 1 AS x FROM scale_users WHERE scale_id=1 AND user_id=1").first());
+    // An error returns to the page the form is on; the Users page keeps its own.
+    const wrong = { name: "Jane D.", short_name: "JAN", height_cm: "abc", age_years: "31", sex: "1" };
+    assert.match(location(await admin.post("/users/1", { ...wrong, purpose: "profile" })), /^\/account\?/);
+    assert.match(location(await admin.post("/users/1", wrong)), /^\/users\?/);
     // The own password changes on the account page only, so this session stays.
     const own = (await h.db.prepare("SELECT id FROM accounts WHERE username='owner'").first<{ id: number }>())!.id;
     assert.doesNotMatch(
@@ -357,6 +361,61 @@ test("the Sync API follows the account: own people only, administrators and read
     assert.deepEqual(await people("jane", "jane-password-1"), [1]);
     assert.deepEqual(await people("owner", PASSWORD), [1, 2]);
     assert.equal((await get("/api/users", "jane", "wrong-password")).status, 401);
+  } finally {
+    h.close();
+  }
+});
+
+test("the dashboard names scales whenever the household has several, for every role", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user" }, "/admin");
+    const jane = browser(h.env);
+    await jane.login("jane", "jane-password-1");
+    assert.doesNotMatch(await (await jane.call("/")).text(), /<td>Bathroom<\/td>/);
+    // Jane moved to the second scale; her older reading came from the first.
+    await h.db
+      .prepare(
+        "INSERT INTO scales(id,label,model,mac,secret) VALUES(2,'Guest','WBS03','020000000004','0123456789abcdef')",
+      )
+      .run();
+    await h.db.prepare("INSERT INTO scale_users(scale_id,user_id,rank) VALUES(2,1,0)").run();
+    assert.match(await (await jane.call("/")).text(), /<td>Bathroom<\/td>/);
+  } finally {
+    h.close();
+  }
+});
+
+test("the Sync page names the password that fits the account", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    await admin.post("/accounts", { username: "jane", password: "jane-password-1", role: "user" }, "/admin");
+    const jane = browser(h.env);
+    await jane.login("jane", "jane-password-1");
+    const own = await (await jane.call("/sync")).text();
+    assert.match(own, /curl --user jane /);
+    assert.match(own, /can only read the users linked to it/);
+    assert.match(own, /needs a separate Sync API password/);
+    assert.doesNotMatch(own, /admin password/i);
+    assert.doesNotMatch(own, /An administrator can read every user/);
+    const all = await (await admin.call("/sync")).text();
+    assert.match(all, /curl --user owner /);
+    assert.match(all, /works with the username reader/);
+    assert.match(all, /can read every user/);
+    // The example stays one shell word for any valid username.
+    await admin.post("/accounts", { username: "o'brien&co", password: "brien-password-1", role: "user" }, "/admin");
+    const brien = browser(h.env);
+    assert.match(location(await brien.login("o'brien&co", "brien-password-1")), /Signed\+in/);
+    const quoted = (await (await brien.call("/sync")).text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+    assert.ok(quoted.includes(String.raw`curl --user 'o'\''brien&co' `));
+    // Without linked people there is nothing this account could add itself.
+    assert.match(quoted, /No people are linked to your account yet/);
+    assert.doesNotMatch(quoted, /Add a user first/);
+    const empty = await (await brien.call("/")).text();
+    assert.match(empty, /No people are linked to your account yet/);
+    assert.doesNotMatch(empty, /href="\/firmware"/);
   } finally {
     h.close();
   }

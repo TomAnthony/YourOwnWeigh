@@ -158,11 +158,15 @@ export function scalesWorkspace(
     <div class="page-footer"><button class="text-button" type="button" data-open-dialog="device-file-dialog">${T("scales.importFile")}</button></div>
     <dialog id="device-file-dialog"><button class="dialog-close" data-close-dialog type="button">×</button><h2>${T("scales.importFile")}</h2><form action="/scales/import-ble" method="post" enctype="multipart/form-data">${hidden(csrf)}<label>${T("scales.nameOptional")}<input name="label" maxlength="80"></label><label>${T("scales.deviceExport")}<input type="file" name="record" accept=".json" required></label><label>${T("common.timeZone")}${timeZoneSelect("time_zone")}</label><button>${T("bridge.importDevice")}</button></form></dialog>`;
 }
+/** Quotes a value for a shell example unless it is plainly safe. */
+const shellWord = (value: string) =>
+  /^[\w.@-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 export function syncPage(
   origin: string,
   users: Row[],
   language: Language = "en",
   username = "reader",
+  isAdmin = true,
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
@@ -170,9 +174,9 @@ export function syncPage(
   const H = (key: MessageKey) => t(key);
   return `<section class="page-heading"><h1>${T("nav.sync")}</h1></section>
     <div class="firmware-grid"><section><h2>${T("sync.appleHealth")}</h2><p>${T("sync.shortcutIntro")}</p>
-    <a class="button" href="/YourOwnWeigh-Sync.shortcut" download="YourOwnWeigh Sync.shortcut">${T("sync.download")}</a><dl><dt>${T("sync.serverUrl")}</dt><dd><code>${e(origin)}</code></dd><dt>${T("sync.userId")}</dt><dd>${users.map((u) => `${e(u.name)}: <code>${e(u.id)}</code> / <code>${e(u.short_name)}</code>`).join("<br>") || T("sync.addUserFirst")}</dd><dt>${T("sync.password")}</dt><dd>${T("sync.passwordHint")}</dd></dl>
+    <a class="button" href="/YourOwnWeigh-Sync.shortcut" download="YourOwnWeigh Sync.shortcut">${T("sync.download")}</a><dl><dt>${T("sync.serverUrl")}</dt><dd><code>${e(origin)}</code></dd><dt>${T("sync.userId")}</dt><dd>${users.map((u) => `${e(u.name)}: <code>${e(u.id)}</code> / <code>${e(u.short_name)}</code>`).join("<br>") || T(isAdmin ? "sync.addUserFirst" : "account.noPeople")}</dd><dt>${T("sync.password")}</dt><dd>${T(isAdmin ? "sync.passwordHint" : "sync.passwordHintUser")}</dd></dl>
     <p class="hint">${T("sync.automationHint")}</p></section>
-    <section><h2>${T("sync.http")}</h2><p>${T("sync.httpIntro")}</p><pre>curl --user ${e(username)} \\\n  '${e(origin)}/api/users/USER/readings?since=2026-01-01'</pre><p class="hint">${T("sync.curlHint")}</p><p>${H("sync.readingsHint")}</p><p>${H("sync.healthSyncHint")}</p></section></div>`;
+    <section><h2>${T("sync.http")}</h2><p>${T("sync.httpIntro")}</p><pre>curl --user ${e(shellWord(username))} \\\n  '${e(origin)}/api/users/USER/readings?since=2026-01-01'</pre><p class="hint">${T(isAdmin ? "sync.curlHint" : "sync.curlHintUser")}</p><p>${H("sync.readingsHint")}</p><p>${H("sync.healthSyncHint")}</p></section></div>`;
 }
 export function settingsWorkspace(
   csrf: string,
