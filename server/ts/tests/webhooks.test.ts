@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
 import { exportBackup } from "../backup.ts";
+import { translateMessage } from "../i18n.ts";
 import { webhookUrl } from "../webhooks.ts";
 
 // Synthetic identities and values; the receiver is an in-process stub.
@@ -22,7 +23,8 @@ async function harness() {
     csrf = "";
   const tasks: Promise<unknown>[] = [];
   const calls: { url: string; init: RequestInit; body: any }[] = [];
-  let reply: () => Response = () => new Response("", { status: 200 });
+  let reply: () => Response | Promise<Response> = () =>
+    new Response("", { status: 200 });
   const env: AppEnv = {
     DB: db,
     ALLOW_HTTP_SCALE: true,
@@ -156,7 +158,7 @@ async function harness() {
     settle,
     saveHook,
     calls,
-    setReply: (next: () => Response) => (reply = next),
+    setReply: (next: () => Response | Promise<Response>) => (reply = next),
     cleanup: () => {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -178,6 +180,7 @@ test("Webhook URLs must be http or https", () => {
   );
   assert.equal(webhookUrl("ftp://ha.local/x"), null);
   assert.equal(webhookUrl("not a url"), null);
+  assert.equal(webhookUrl("http://user:secret@ha.local/x"), null);
   assert.equal(webhookUrl(`https://ha.local/${"x".repeat(2100)}`), null);
 });
 
@@ -279,6 +282,30 @@ test("A failing receiver never affects the scale and is reported in Settings", a
   }
 });
 
+test("A delivery to the previous URL does not report on the new one", async () => {
+  const h = await harness();
+  try {
+    await h.saveHook(HOOK);
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    h.setReply(async () => {
+      await waiting;
+      return new Response("", { status: 500 });
+    });
+    const upload = h.upload([17], [weight(NOW - 60, 80250)]);
+    while (!h.calls.length) await new Promise((r) => setTimeout(r, 5));
+    await h.saveHook(`${HOOK}-new`);
+    release();
+    await upload;
+    assert.match(
+      await (await h.web("/settings")).text(),
+      /Nothing has been sent yet/,
+    );
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("An unrecognised reading is announced again when it is assigned", async () => {
   const h = await harness();
   try {
@@ -310,6 +337,111 @@ test("An unrecognised reading is announced again when it is assigned", async () 
       event: "reading.assigned",
       user: { id: 18, name: "Sam", short_name: "SAM" },
     });
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("Naming a scale user announces that person once for all their readings", async () => {
+  const h = await harness();
+  try {
+    // Three readings of a scale user this server does not know yet.
+    await h.upload(
+      [23],
+      [
+        weight(NOW - 60, 64000),
+        weight(NOW - 3600, 64100),
+        weight(NOW - 86400, 64200),
+      ],
+    );
+    await h.saveHook(HOOK);
+    const { id } = (await h.db
+      .prepare("SELECT id FROM readings WHERE user_id IS NULL LIMIT 1")
+      .first<{ id: number }>())!;
+    const named = await h.web(
+      `/readings/${id}/name-scale-user`,
+      new URLSearchParams({
+        candidate_id: "23",
+        name: "Jane Doe",
+        short_name: "JAN",
+        height_cm: "168",
+        age_years: "35",
+        sex: "1",
+        reference_weight_kg: "64",
+      }),
+    );
+    assert.match(
+      decodeURIComponent(named.headers.get("Location")!),
+      /Scale\+user\+23\+named\+Jane\+Doe/,
+    );
+    await h.settle();
+    const left = await h.db
+      .prepare("SELECT COUNT(*) AS n FROM readings WHERE user_id IS NULL")
+      .first<{ n: number }>();
+    assert.equal(left!.n, 0);
+    assert.deepEqual(
+      h.calls.map((call) => call.body),
+      [
+        {
+          version: 1,
+          event: "reading.assigned",
+          user: { id: 23, name: "Jane Doe", short_name: "JAN" },
+        },
+      ],
+    );
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("The webhook card and its messages are translated", async () => {
+  const h = await harness();
+  try {
+    await h.web(
+      "/preferences",
+      new URLSearchParams({ weight_unit: "kg", language: "de" }),
+    );
+    await h.saveHook(HOOK);
+    const page = async () => (await h.web("/settings")).text();
+    assert.match(await page(), /Webhook für Messungen/);
+    assert.match(await page(), /Bisher wurde nichts gesendet/);
+    const send = async (reply: () => Response) => {
+      h.setReply(reply);
+      const response = await h.web(
+        "/settings",
+        new URLSearchParams({ purpose: "webhook_test" }),
+      );
+      return translateMessage(
+        new URL(
+          response.headers.get("Location")!,
+          "http://localhost",
+        ).searchParams.get("notice")!,
+        "de",
+      );
+    };
+    assert.equal(
+      await send(() => new Response("", { status: 200 })),
+      "Test-Webhook zugestellt (HTTP 200)",
+    );
+    assert.match(await page(), /zugestellt \(HTTP 200\)/);
+    assert.equal(
+      await send(() => new Response("", { status: 404 })),
+      "Test-Webhook fehlgeschlagen: HTTP 404",
+    );
+    assert.match(await page(), /fehlgeschlagen \(HTTP 404\)/);
+    assert.equal(
+      await send(() => {
+        throw new Error("ECONNREFUSED");
+      }),
+      "Test-Webhook fehlgeschlagen: Verbindung fehlgeschlagen",
+    );
+    assert.equal(
+      await send(() => {
+        throw new DOMException("late", "TimeoutError");
+      }),
+      "Test-Webhook fehlgeschlagen: Zeitüberschreitung",
+    );
+    assert.match(await page(), /fehlgeschlagen \(Zeitüberschreitung\)/);
   } finally {
     h.cleanup();
   }
@@ -350,9 +482,17 @@ test("Settings validates, tests and removes the webhook; exports omit it", async
       JSON.stringify(await exportBackup(h.db)),
       /synthetic-id/,
     );
+    // An edited URL is saved and tested; the old one is not tested instead.
+    const moved = `${HOOK}-moved`;
+    await h.web(
+      "/settings",
+      new URLSearchParams({ purpose: "webhook_test", url: moved }),
+    );
+    assert.equal(h.calls[1].url, moved);
+    assert.match(await (await h.web("/settings")).text(), /synthetic-id-moved/);
     await h.saveHook("");
     await h.upload([17], [weight(NOW - 60, 80250)]);
-    assert.equal(h.calls.length, 1);
+    assert.equal(h.calls.length, 2);
   } finally {
     h.cleanup();
   }

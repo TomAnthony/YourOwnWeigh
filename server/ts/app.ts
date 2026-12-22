@@ -38,6 +38,7 @@ import {
   screenIds,
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
+import { saveSetting, setting } from "./settings.ts";
 import {
   WEBHOOK_LAST_SETTING,
   WEBHOOK_URL_SETTING,
@@ -205,23 +206,6 @@ async function scaleCount(db: D1Database): Promise<number> {
       ?.count ?? 0
   );
 }
-async function setting(db: D1Database, key: string): Promise<string | null> {
-  return (
-    (
-      await one<{ value: string }>(
-        db,
-        "SELECT value FROM settings WHERE key=?",
-        key,
-      )
-    )?.value ?? null
-  );
-}
-const saveSetting = (db: D1Database, key: string, value: string) =>
-  db
-    .prepare(
-      "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .bind(key, value);
 function html(body: string, status = 200, cookie?: string): Response {
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
@@ -2310,7 +2294,31 @@ async function browserPost(
             : "Sync API now uses the admin password",
         );
       }
-      if (purpose === "webhook_test") {
+      if (purpose === "webhook" || purpose === "webhook_test") {
+        const testing = purpose === "webhook_test";
+        const current = (await setting(db, WEBHOOK_URL_SETTING)) ?? "";
+        const target = form.has("url")
+          ? webhookUrl(formText(form, "url"))
+          : current;
+        if (target === null)
+          throw new Error(
+            "Webhook URL must be an http:// or https:// address without a username or password",
+          );
+        if (testing && !target) throw new Error("Save a webhook URL first");
+        // Send Test also saves an edited URL, so it never tests the old one.
+        if (target !== current)
+          await db.batch([
+            target
+              ? saveSetting(db, WEBHOOK_URL_SETTING, target)
+              : db
+                  .prepare("DELETE FROM settings WHERE key=?")
+                  .bind(WEBHOOK_URL_SETTING),
+            db
+              .prepare("DELETE FROM settings WHERE key=?")
+              .bind(WEBHOOK_LAST_SETTING),
+          ]);
+        if (!testing)
+          return go("/settings", target ? "Webhook saved" : "Webhook removed");
         const result = await sendTestWebhook(webhooks);
         if (!result) throw new Error("Save a webhook URL first");
         return go(
@@ -2319,22 +2327,6 @@ async function browserPost(
             ? `Test webhook delivered (HTTP ${result.status})`
             : `Test webhook failed: ${result.error ?? `HTTP ${result.status}`}`,
         );
-      }
-      if (purpose === "webhook") {
-        const target = webhookUrl(formText(form, "url"));
-        if (target === null)
-          throw new Error("Webhook URL must be an http:// or https:// address");
-        await db.batch([
-          target
-            ? saveSetting(db, WEBHOOK_URL_SETTING, target)
-            : db
-                .prepare("DELETE FROM settings WHERE key=?")
-                .bind(WEBHOOK_URL_SETTING),
-          db
-            .prepare("DELETE FROM settings WHERE key=?")
-            .bind(WEBHOOK_LAST_SETTING),
-        ]);
-        return go("/settings", target ? "Webhook saved" : "Webhook removed");
       }
       if (!["admin_password", "api_password"].includes(purpose))
         return new Response("Bad Request", { status: 400 });
@@ -3057,6 +3049,9 @@ async function browserPost(
       statements.push(refreshRecognitionWeight(db, candidateId));
       await db.batch(statements);
       await queueRosterEdits(db);
+      // Every reading assigned here belongs to this one person, so a single
+      // id is enough for their one notification.
+      queueReadingWebhook(webhooks, "reading.assigned", "id", [id]);
       return go(
         "/readings",
         existing

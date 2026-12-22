@@ -19,12 +19,16 @@ is unassigned or ambiguous (or for the `test` event). It is included only so a
 receiver can ignore users it does not care about; nothing else about the reading
 is sent, and the values come from the Readings API.
 
+The URL must be `http://` or `https://` without a username or password in it.
+**Send Test** sends a `test` event; if the URL field was edited, it saves the new
+URL first. Saving an empty field turns the webhook off.
+
 ## Events
 
 | `event` | Sent when | `user` |
 | --- | --- | --- |
 | `reading.created` | A scale uploads a group the server has not stored before | The recognised user, or `null` if unassigned or ambiguous |
-| `reading.assigned` | An unassigned reading is assigned to a user on the Readings page | That user |
+| `reading.assigned` | An unassigned reading is assigned to a user on the Readings page, also by naming a scale user there | That user |
 | `test` | **Send Test** is pressed in Settings | `null` |
 
 Receivers should ignore events they do not know and tolerate new fields.

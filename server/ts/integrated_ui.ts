@@ -191,13 +191,27 @@ export function settingsWorkspace(
           `<option value="${v}"${v === selected ? " selected" : ""}>${e(l)}</option>`,
       )
       .join("");
-  const delivery = webhookLast
-    ? `Last delivery ${new Date(webhookLast.at * 1000).toISOString()}: ${
-        webhookLast.ok
-          ? `delivered (HTTP ${webhookLast.status})`
-          : `failed (${e(webhookLast.error ?? `HTTP ${webhookLast.status}`)})`
-      }.`
-    : "Nothing has been sent yet.";
+  const failure = (last: WebhookResult) =>
+    last.status !== undefined
+      ? `HTTP ${last.status}`
+      : t(
+          last.error === "timed out"
+            ? "settings.webhookTimedOut"
+            : "settings.webhookUnreachable",
+        );
+  const delivery = !webhookLast
+    ? T("settings.webhookNothingSent")
+    : e(
+        t(
+          webhookLast.ok
+            ? "settings.webhookDelivered"
+            : "settings.webhookFailed",
+          {
+            time: timeLabel(webhookLast.at, language),
+            result: failure(webhookLast),
+          },
+        ),
+      );
   return `<section class="page-heading"><h1>${T("nav.settings")}</h1></section><div class="firmware-grid"><section><h2>${e(t("settings.display"))}</h2><form action="/preferences" method="post">${hidden(csrf)}<label>${e(t("settings.weightUnit"))}<select name="weight_unit">${options(
     [
       ["kg", t("settings.unit.kg")],
@@ -213,8 +227,8 @@ export function settingsWorkspace(
     languagePreference,
   )}</select></label><button>${e(t("settings.saveDisplay"))}</button></form></section>
     <section class="backup-panel"><h2>${T("settings.backup")}</h2><p>${T("settings.backupIntro")}</p><div class="action-row"><a class="button secondary" href="/api/backup/export">${T("settings.export")}</a><button type="button" class="secondary" data-open-dialog="backup-import-dialog">${T("settings.import")}</button></div><p class="hint">${T("settings.exportHint")}</p></section></div>
-    <div class="firmware-grid"><section><h2>Reading Webhook</h2><p>Notify another service on your network, such as Home Assistant, when a new reading arrives, so it can fetch it from the Readings API. The notification says only the event and which user; no measurements are sent. Leave blank to turn it off.</p><form action="/settings" method="post">${hidden(csrf)}<label>Webhook URL<input name="url" type="url" maxlength="2048" placeholder="http://homeassistant.local:8123/api/webhook/…" value="${e(webhook)}" autocomplete="off"></label><div class="action-row"><button name="purpose" value="webhook">Save Webhook</button>${webhook ? `<button class="secondary" name="purpose" value="webhook_test">Send Test</button>` : ""}</div></form><p class="hint">${webhook ? delivery : "The URL acts as a password for the receiver; it is not included in database exports."}</p></section></div>
     <dialog id="backup-import-dialog"><button class="dialog-close" data-close-dialog type="button" aria-label="${T("common.close")}">×</button><h2>${T("settings.import")}</h2><p>${T("settings.importIntro")}</p><form id="backup-import" action="/api/backup/import" method="post" enctype="multipart/form-data">${hidden(csrf)}<label>${T("settings.backupFile")}<input type="file" name="backup" accept=".json" required></label><p class="hint">${T("settings.importHint")}</p><div class="dialog-actions"><button>${T("settings.reviewImport")}</button><button type="button" class="secondary" data-close-dialog>${T("common.cancel")}</button></div></form></dialog>
     <div class="firmware-grid"><section><h2>${T("auth.adminPassword")}</h2><p>${separate ? T("settings.syncSeparate") : T("settings.syncShared")}</p><form action="/settings" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="admin_password"><label>${T("settings.currentAdmin")}<input name="current" type="password" required></label><label>${T("settings.newPassword")}<input name="new" type="password" minlength="8" required></label><label>${T("settings.confirmPassword")}<input name="confirm" type="password" minlength="8" required></label><button>${T("settings.changeAdmin")}</button></form></section>
-    <section><h2>${T("setup.syncPassword")}</h2><form action="/settings" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="sync_password"><label>${T("settings.currentAdmin")}<input name="current_admin" type="password" required></label><label><input type="checkbox" name="separate" value="1" data-toggle="sync-password-fields"${separate ? " checked" : ""}> ${T("sync.alternativePassword")}</label><div id="sync-password-fields"${separate ? "" : " hidden"}><label>${T("settings.newSync")}<input name="new" type="password" minlength="8"></label><label>${T("settings.confirmSync")}<input name="confirm" type="password" minlength="8"></label></div><button>${T("settings.saveSync")}</button></form></section></div>`;
+    <section><h2>${T("setup.syncPassword")}</h2><form action="/settings" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="sync_password"><label>${T("settings.currentAdmin")}<input name="current_admin" type="password" required></label><label><input type="checkbox" name="separate" value="1" data-toggle="sync-password-fields"${separate ? " checked" : ""}> ${T("sync.alternativePassword")}</label><div id="sync-password-fields"${separate ? "" : " hidden"}><label>${T("settings.newSync")}<input name="new" type="password" minlength="8"></label><label>${T("settings.confirmSync")}<input name="confirm" type="password" minlength="8"></label></div><button>${T("settings.saveSync")}</button></form></section>
+    <section><h2>${T("settings.webhook")}</h2><p>${T("settings.webhookIntro")}</p><form action="/settings" method="post">${hidden(csrf)}<label>${T("settings.webhookUrl")}<input name="url" type="url" maxlength="2048" placeholder="http://homeassistant.local:8123/api/webhook/…" value="${e(webhook)}" autocomplete="off"></label><div class="action-row"><button name="purpose" value="webhook">${T("settings.webhookSave")}</button>${webhook ? `<button class="secondary" name="purpose" value="webhook_test">${T("settings.webhookTest")}</button>` : ""}</div></form><p class="hint">${webhook ? delivery : T("settings.webhookHint")}</p></section></div>`;
 }

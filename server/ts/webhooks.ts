@@ -4,6 +4,8 @@
  * and never changes the reply to the scale. No measurement values are sent;
  * see contracts/webhooks/v1/README.md.
  */
+import { saveSetting, setting } from "./settings.ts";
+
 export const WEBHOOK_URL_SETTING = "reading_webhook_url";
 export const WEBHOOK_LAST_SETTING = "reading_webhook_last";
 export const WEBHOOK_VERSION = 1;
@@ -34,18 +36,12 @@ export function webhookUrl(raw: string): string | null {
   if (text.length > 2048) return null;
   try {
     const url = new URL(text);
+    // fetch() refuses URLs with credentials in Node, so reject them up front.
+    if (url.username || url.password) return null;
     return ["http:", "https:"].includes(url.protocol) ? url.href : null;
   } catch {
     return null;
   }
-}
-
-async function configuredUrl(db: D1Database): Promise<string | null> {
-  const row = await db
-    .prepare("SELECT value FROM settings WHERE key=?")
-    .bind(WEBHOOK_URL_SETTING)
-    .first<{ value: string }>();
-  return row?.value || null;
 }
 
 async function post(
@@ -83,13 +79,15 @@ async function post(
   return result;
 }
 
-const remember = (db: D1Database, result: WebhookResult) =>
-  db
-    .prepare(
-      "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .bind(WEBHOOK_LAST_SETTING, JSON.stringify(result))
-    .run();
+/** Keeps the outcome unless the URL changed while the delivery was running. */
+async function remember(
+  db: D1Database,
+  url: string,
+  result: WebhookResult,
+): Promise<void> {
+  if ((await setting(db, WEBHOOK_URL_SETTING)) === url)
+    await saveSetting(db, WEBHOOK_LAST_SETTING, JSON.stringify(result)).run();
+}
 
 async function deliver(
   env: WebhookEnv,
@@ -97,7 +95,7 @@ async function deliver(
   column: "payload_hash" | "id",
   keys: (string | number)[],
 ): Promise<void> {
-  const url = await configuredUrl(env.DB);
+  const url = await setting(env.DB, WEBHOOK_URL_SETTING);
   if (!url || !keys.length) return;
   // One notification per distinct affected user (not per reading): the body
   // carries no values, so a receiver re-syncs that user from the Readings API.
@@ -125,7 +123,7 @@ async function deliver(
     });
     if (!last.ok) break;
   }
-  if (last) await remember(env.DB, last);
+  if (last) await remember(env.DB, url, last);
 }
 
 /** Start delivery without delaying or failing the caller. */
@@ -146,14 +144,14 @@ export function queueReadingWebhook(
 export async function sendTestWebhook(
   env: WebhookEnv,
 ): Promise<WebhookResult | null> {
-  const url = await configuredUrl(env.DB);
+  const url = await setting(env.DB, WEBHOOK_URL_SETTING);
   if (!url) return null;
   const result = await post(env, url, "test", {
     version: WEBHOOK_VERSION,
     event: "test",
     user: null,
   });
-  await remember(env.DB, result);
+  await remember(env.DB, url, result);
   return result;
 }
 
