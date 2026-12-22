@@ -3,6 +3,7 @@
  * Merge adds missing data; Replace is explicit. Authentication sessions and
  * bridge credentials are never exported or restored.
  */
+import { isBodyType } from "./body_type.ts";
 import { bridgeHash } from "./bridge.ts";
 import { firmwareVersion } from "./firmware_observation.ts";
 import { isLanguagePreference } from "./i18n.ts";
@@ -13,7 +14,7 @@ type Row = Record<string, string | number | null>;
 const columns: Record<string, string[]> = {
   settings: "key value".split(" "),
   users:
-    "id name short_name height_cm age_years birth_date sex reference_weight_kg reference_weight_at active created_at".split(
+    "id name short_name height_cm age_years birth_date sex reference_weight_kg reference_weight_at active created_at body_type".split(
       " ",
     ),
   scales:
@@ -212,6 +213,13 @@ function parse(raw: string): Backup {
       )
         row.reference_weight_at = null;
       if (
+        section === "users" &&
+        row &&
+        typeof row === "object" &&
+        !("body_type" in row)
+      )
+        row.body_type = null;
+      if (
         section === "scales" &&
         row &&
         typeof row === "object" &&
@@ -372,7 +380,8 @@ function parse(raw: string): Backup {
       Number(r.reference_weight_kg) < 2 ||
       Number(r.reference_weight_kg) > 500 ||
       (r.reference_weight_at !== null &&
-        !integer(r.reference_weight_at, 946684800, now()))
+        !integer(r.reference_weight_at, 946684800, now())) ||
+      (r.body_type !== null && !isBodyType(r.body_type))
     )
       throw new Error("Invalid user profile");
   for (const r of b.sections.readings) {

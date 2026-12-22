@@ -1,4 +1,5 @@
 /** Shared scale ingestion, with model-specific authentication/responses. */
+import { bodyTypeMask, isBodyType } from "./body_type.ts";
 import { ws30MD5 } from "./ws30_md5.ts";
 import { isBodyPlus, scaleModel } from "./models.ts";
 import { validateMetricJson } from "./metrics.ts";
@@ -307,9 +308,11 @@ type RosterEntry = {
   userId: number | null;
   /** The person's stored screen choice for this scale, if any. */
   screens: unknown;
+  /** The person's stored body type, if any. */
+  bodyType: unknown;
 };
 
-/** The people a scale receives, before their screen choices are applied.
+/** The people a scale receives, before their own choices are applied.
  * Overlays explicit local edits while preserving people skipped at import.
  * The vendor wire uses metres for ht; the UI/database use centimetres. */
 async function rosterEntries(
@@ -353,7 +356,12 @@ async function rosterEntries(
         // Body+ has weight/composition screens, but no heart-rate sensor.
         cs: composition ? (isBodyPlus(scale.model) ? "2,1" : "2,1,3") : "2",
       };
-      return { entry, userId: u.id, screens: u.membership_screens };
+      return {
+        entry,
+        userId: u.id,
+        screens: u.membership_screens,
+        bodyType: u.body_type,
+      };
     });
   }
   if (!scale.roster_snapshot) throw new Error("Roster baseline missing");
@@ -397,11 +405,13 @@ async function rosterEntries(
     },
     userId: user.id,
     screens: user.membership_screens,
+    bodyType: user.body_type,
   });
   const users = baseline.flatMap((entry): RosterEntry[] => {
     const user = byId.get(entry.id);
     // Not imported locally: keep the scale's person.
-    if (!user) return [{ entry, userId: null, screens: null }];
+    if (!user)
+      return [{ entry, userId: null, screens: null, bodyType: null }];
     if (!user.active || !user.membership) return [];
     return [overlay(entry, user)];
   });
@@ -433,16 +443,24 @@ async function rosterEntries(
   return users;
 }
 
-/** The roster a scale receives, with each person's screen choice applied. */
+/** The roster a scale receives, with each person's screen choice and body type
+ * applied. */
 export async function roster(
   env: ScaleEnv,
   scale: ScaleRow,
 ): Promise<object[]> {
-  const offer = scaleModel(scale.model)?.screens;
-  return (await rosterEntries(env, scale, true)).map(({ entry, screens }) =>
-    !offer || screens === null || screens === undefined
-      ? entry
-      : { ...entry, cs: shownScreens(entry.cs, screens, offer) },
+  const model = scaleModel(scale.model);
+  const offer = model?.screens;
+  return (await rosterEntries(env, scale, true)).map(
+    ({ entry, screens, bodyType }) => ({
+      ...entry,
+      ...(offer && screens !== null && screens !== undefined
+        ? { cs: shownScreens(entry.cs, screens, offer) }
+        : {}),
+      ...(model?.bodyTypes && isBodyType(bodyType)
+        ? { fm: bodyTypeMask(entry.fm, bodyType) }
+        : {}),
+    }),
   );
 }
 

@@ -34,7 +34,8 @@ administrator from it.
 
 User rows include nullable `reference_weight_at`, the measurement timestamp used
 with the recognition weight. Older backups may omit it; import supplies `null`
-and the next roster sync learns from existing assigned readings.
+and the next roster sync learns from existing assigned readings. They also
+include nullable `body_type` (`standard` or `athlete`); older backups may omit it.
 
 `POST /api/backup/import` accepts a multipart `backup` file plus `_csrf`, validates
 at most 10 MiB / 25,000 household rows, and stages rows for 15 minutes. It renders a preview

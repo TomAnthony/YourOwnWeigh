@@ -23,6 +23,7 @@ import {
   type OidcConfig,
 } from "./oidc.ts";
 import { exportBackup, stageBackup, commitBackup } from "./backup.ts";
+import { bodyTypeOf, isBodyType } from "./body_type.ts";
 import {
   MAX_UPLOAD_BYTES,
   convertExport,
@@ -1323,6 +1324,65 @@ async function screenChoiceUpdates(
     );
   }
   return statements;
+}
+/** People a Withings import lists as athletes, with the scales it was for. */
+async function importedAthletes(
+  db: D1Database,
+): Promise<Map<number, number[]>> {
+  const athletes = new Map<number, number[]>();
+  for (const scale of await rows(
+    db,
+    "SELECT id,model,roster_snapshot FROM scales WHERE roster_snapshot IS NOT NULL",
+  )) {
+    const model = scaleModel(scale.model);
+    // A scale with local users ignores a stored import.
+    if (!model?.bodyTypes || model.localRoster) continue;
+    const entries = parseJson(scale.roster_snapshot);
+    for (const entry of Array.isArray(entries) ? entries : [])
+      if (bodyTypeOf(entry?.fm) === "athlete")
+        athletes.set(Number(entry.id), [
+          ...(athletes.get(Number(entry.id)) ?? []),
+          scale.id,
+        ]);
+  }
+  return athletes;
+}
+/** People with the body type to show: their own choice, else athlete when a
+ * scale they are on imported them as one. */
+async function withBodyTypes(db: D1Database, users: Row[]): Promise<Row[]> {
+  const athletes = await importedAthletes(db);
+  const members = new Set(
+    (await rows(db, "SELECT scale_id,user_id FROM scale_users")).map(
+      (row) => `${row.scale_id}/${row.user_id}`,
+    ),
+  );
+  return users.map((user) => ({
+    ...user,
+    body_type:
+      user.body_type ??
+      (athletes.get(user.id)?.some((id) => members.has(`${id}/${user.id}`))
+        ? "athlete"
+        : "standard"),
+  }));
+}
+/** Statement storing the submitted body type. None when the form left the field
+ * out because no scale uses it, or for a standard that nothing contradicts: any
+ * other imported value then stays as it is. */
+async function bodyTypeUpdate(
+  db: D1Database,
+  userId: number,
+  form: FormData,
+): Promise<D1PreparedStatement[]> {
+  if (!form.has("body_type")) return [];
+  const type = formText(form, "body_type");
+  if (!isBodyType(type)) throw new Error("Invalid profile fields");
+  if (type === "standard" && !(await importedAthletes(db)).has(userId)) {
+    const user = await one(db, "SELECT body_type FROM users WHERE id=?", userId);
+    if (!user?.body_type) return [];
+  }
+  return [
+    db.prepare("UPDATE users SET body_type=? WHERE id=?").bind(type, userId),
+  ];
 }
 /** The recognition weight in kilograms, whichever unit the form was shown in. */
 function recognitionWeight(form: FormData): number {
@@ -2630,9 +2690,12 @@ export async function handleApp(
       t("nav.account"),
       accountPage(
         account,
-        await rows(
+        await withBodyTypes(
           db,
-          `SELECT * FROM users WHERE 1=1${userScope(account, "id")} ORDER BY name,id`,
+          await rows(
+            db,
+            `SELECT * FROM users WHERE 1=1${userScope(account, "id")} ORDER BY name,id`,
+          ),
         ),
         csrf,
         language,
@@ -2647,6 +2710,10 @@ export async function handleApp(
           "SELECT 1 AS found FROM accounts WHERE id=? AND password_hash IS NOT NULL",
           account.id,
         )),
+        await rows(
+          db,
+          `SELECT su.user_id,s.label,s.model FROM scales s JOIN scale_users su ON su.scale_id=s.id WHERE 1=1${userScope(account, "su.user_id")} ORDER BY s.label,s.id`,
+        ),
       ),
       "/account",
     );
@@ -2908,7 +2975,7 @@ export async function handleApp(
     return page(
       t("nav.users"),
       usersPage(
-        users,
+        await withBodyTypes(db, users),
         scales,
         memberships,
         csrf,
@@ -3948,6 +4015,7 @@ async function browserPost(
             user.weight,
             now(),
           ),
+        ...(await bodyTypeUpdate(db, id, form)),
         ...memberships,
         saveSetting(db, "next_local_user_id", String(id + 1)),
       ]);
@@ -4041,18 +4109,23 @@ async function browserPost(
         userErrorPage = "/account";
         const profile = parsedUser(form);
         await assertChangedShortNameFree(db, id, profile.short);
-        await run(
-          db,
-          "UPDATE users SET name=?,short_name=?,height_cm=?,age_years=?,birth_date=?,sex=?,reference_weight_kg=? WHERE id=?",
-          profile.name,
-          profile.short,
-          profile.height,
-          profile.age,
-          profile.dob,
-          profile.sex,
-          profile.weight,
-          id,
-        );
+        await db.batch([
+          db
+            .prepare(
+              "UPDATE users SET name=?,short_name=?,height_cm=?,age_years=?,birth_date=?,sex=?,reference_weight_kg=? WHERE id=?",
+            )
+            .bind(
+              profile.name,
+              profile.short,
+              profile.height,
+              profile.age,
+              profile.dob,
+              profile.sex,
+              profile.weight,
+              id,
+            ),
+          ...(await bodyTypeUpdate(db, id, form)),
+        ]);
         await queueRosterEdits(db);
         return go(
           "/account",
@@ -4086,6 +4159,7 @@ async function browserPost(
             user.weight,
             id,
           ),
+        ...(await bodyTypeUpdate(db, id, form)),
         ...memberships,
         ...screens,
       ]);

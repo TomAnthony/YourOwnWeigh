@@ -517,14 +517,33 @@ function weightField(user: Row | null, unit: string, t: Translate): string {
   const { stone, pounds } = kgToStone(n(stored));
   return `<label>${label}<span class="field-pair"><input name="reference_weight_st" type="number" step="1" min="0" max="78" value="${known ? stone : ""}" aria-label="${T("users.stone")}" title="${title}" required>st<input name="reference_weight_lb" type="number" step="0.1" min="0" max="13.9" value="${known ? pounds.toFixed(1) : ""}" aria-label="${T("users.pounds")}" required>lb</span></label>${original}`;
 }
-function personFields(user: Row | null, t: Translate, unit = "kg"): string {
+/** The scales in this list that use a person's body type, by name. */
+const bodyTypeScales = (scales: Row[]): string =>
+  scales
+    .filter((s) => scaleModel(String(s.model))?.bodyTypes)
+    .map((s) => String(s.label ?? ""))
+    .join(", ");
+/** `bodyTypeOn` names the scales that use the body type; empty hides it. */
+function personFields(
+  user: Row | null,
+  t: Translate,
+  unit = "kg",
+  bodyTypeOn = "",
+): string {
   const T = (key: MessageKey) => e(t(key));
+  const bodyType = user?.body_type ?? "standard";
   return `<div class="device-grid"><label>${T("users.name")}<input name="name" value="${e(user?.name)}" required></label><label>${T("users.shortName")}<input name="short_name" value="${e(user?.short_name)}" maxlength="3" required></label>
     ${heightField(user, unit, t)}
     <label>${T("users.birthDate")}<input name="birth_date" type="date" value="${e(user?.birth_date)}"></label>
     <label>${T("users.approxAge")}<input name="age_years" type="number" step="any" min="1" max="120" value="${e(user?.age_years)}"></label>
     <label>${T("users.sex")}<select name="sex">${option(0, t("users.male"), user?.sex ?? 0)}${option(1, t("users.female"), user?.sex ?? 0)}</select></label>
-    ${weightField(user, unit, t)}</div>`;
+    ${weightField(user, unit, t)}${
+      bodyTypeOn
+        ? `
+    <label>${T("users.bodyType")}<select name="body_type">${option("standard", t("users.bodyTypeStandard"), bodyType)}${option("athlete", t("users.bodyTypeAthlete"), bodyType)}</select></label></div>
+    <p class="hint">${e(t("users.bodyTypeHint", { scales: bodyTypeOn }))}</p>`
+        : "</div>"
+    }`;
 }
 /** One person's screens on one scale: reorder by dragging the handle or with
  * the arrows, show or hide by ticking the box (app.js moves the row between
@@ -560,9 +579,10 @@ function userFields(
   t: Translate,
   unit = "kg",
   screens?: Map<number, ScreenChoice>,
+  bodyTypeOn = bodyTypeScales(scales),
 ): string {
   const T = (key: MessageKey) => e(t(key));
-  return `${personFields(user, t, unit)}
+  return `${personFields(user, t, unit, bodyTypeOn)}
     ${
       severalScales(scales.length)
         ? `<fieldset><legend>${T("nav.scales")}</legend>${scales.map((s) => `<label><input type="checkbox" name="scales" value="${e(s.id)}"${members.has(s.id) ? " checked" : ""}> ${e(s.label)}</label>`).join("")}</fieldset>`
@@ -593,6 +613,8 @@ export function accountPage(
   unit = "kg",
   hasSyncToken = false,
   hasPassword = true,
+  /** The scales each person is on, one row per person and scale. */
+  personScales: Row[] = [],
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
@@ -616,7 +638,7 @@ export function accountPage(
         ? `<p class="hint">${T("account.profileHint")}</p><ul>${people.map((u) => `<li>${e(u.name)} <button type="button" class="secondary" data-open-dialog="edit-user-${e(u.id)}">${T("common.edit")}</button></li>`).join("")}</ul>`
         : `<p class="empty">${T("account.noPeople")}</p>`
     }</section></div>
-    ${people.map((u) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="profile">${userFields(u, [], new Set(), t, unit)}<div class="dialog-actions"><button>${T("users.save")}</button></div></form></dialog>`).join("")}`;
+    ${people.map((u) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="profile">${userFields(u, [], new Set(), t, unit, undefined, bodyTypeScales(personScales.filter((s) => s.user_id === u.id)))}<div class="dialog-actions"><button>${T("users.save")}</button></div></form></dialog>`).join("")}`;
 }
 export function usersPage(
   users: Row[],

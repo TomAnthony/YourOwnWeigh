@@ -73,6 +73,14 @@ gets the defaults, including standard gravity for `g`: a scale whose original se
 set its local gravity can show a slightly different weight afterwards. Other
 models send none.
 
+A Body Cardio (WBS04) and a Body+ (WBS05, WBS05S) calculate body fat themselves,
+with one method for most people and one for athletes. A person's body type
+(**Users → Edit**, or their Account page) picks the method: YOW sends it in the
+roster (`fm`) on the next sync. Until someone changes it, the scale keeps the
+imported value, or gets the standard method. If one of a person's scales imported
+them as an athlete, the form shows Athlete, and saving it applies that to all their
+scales. Other models ignore the setting and do not show it.
+
 Scale settings delivery is reported as saved or sent, never device-confirmed. Imported WBS06 roster-member edits can be queued; people skipped during enrollment stay on the scale. New local-only WBS06 profiles and WS-30 roster writes are not implemented. Captured screen/summary responses are currently replayed; weather is not a live forecast integration.
 
 **WBS13 / Body Smart v100** uses local users instead of the older

@@ -41,6 +41,8 @@ export interface ScaleModel {
    * scale from the roster alone; set only for models where a changed list
    * was confirmed on hardware. Hidden screens are offered in this order. */
   screens: readonly number[] | null;
+  /** The scale picks its body-fat calculation from each person's body type. */
+  bodyTypes: boolean;
   /** Scale-wide setup settings (`imt`, `f`, `g`) for a scale with no
    * capture of its own; a stored capture supplies its own values.
    * Null sends none of them and leaves the scale's stored values alone. */
@@ -73,6 +75,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    bodyTypes: false,
     scaleSettings: null,
   },
   WBS13: {
@@ -93,6 +96,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    bodyTypes: false,
     scaleSettings: null,
   },
   WBS04: {
@@ -116,6 +120,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
     // vascular age.
     screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
+    bodyTypes: true,
     // The firmware takes imt, f and g in its session settings, and the scale
     // gets them when it is first set up.
     scaleSettings: SETUP_DEFAULTS,
@@ -138,6 +143,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    bodyTypes: true,
     // Confirmed on a factory-reset Body+ (#82).
     scaleSettings: SETUP_DEFAULTS,
   },
@@ -165,6 +171,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    bodyTypes: true,
     // Same product as WBS05.
     scaleSettings: SETUP_DEFAULTS,
   },
@@ -186,6 +193,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    bodyTypes: false,
     scaleSettings: null,
   },
   WBS02: {
@@ -208,6 +216,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     // The screens Withings sends a WS-50 in its roster: weight trend, fat,
     // weather, heart rate, CO2, umbrella, steps.
     screens: [6, 1, 10, 3, 4, 5, 8],
+    bodyTypes: false,
     scaleSettings: null,
   },
 };
