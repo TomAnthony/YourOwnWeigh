@@ -102,7 +102,7 @@ function editDevice(
     <form action="/scales/${e(s.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="device_config">
     <label>${T("users.name")}<input name="label" value="${e(s.label)}" maxlength="80" required></label><label>${T("common.timeZone")}${timeZoneSelect("time_zone", s.time_zone || "")}</label>
     ${scaleModel(s.model)?.localRoster ? `<fieldset><legend>${T("scales.usersOnScale")}</legend><p>${T("scales.usersOnScaleIntro")}</p>${users.map((u) => `<label><input type="checkbox" name="user_ids" value="${e(u.id)}"${s.userIds?.includes(u.id) ? " checked" : ""}> ${e(u.name)}</label>`).join("") || `<p>${t("scales.addUserFirst", { link: `<a href="/users">${T("scales.addUserLink")}</a>` })}</p>`}</fieldset>` : ""}
-    <details class="advanced-settings"><summary>${T("scales.advanced")}</summary><dl class="identity-grid"><dt>${T("scales.lastSync")}</dt><dd>${s.last_session_at ? timeLabel(s.last_session_at, language) : T("scales.notYetSeen")}</dd></dl><p class="hint">${T("scales.advancedHint")}</p><div class="field-list">${scaleModel(s.model)?.transport === "classic" || scaleModel(s.model)?.localRoster ? "" : advanced.map(([key, label]) => `<label>${T(label)}<input type="number" name="${key}" value="${e(s[key] ?? 0)}"></label>`).join("")}</div>${scaleModel(s.model)?.classicGates ? `<p class="hint">${T("scales.classicRetains")}</p>` : ""}</details>
+    <details class="advanced-settings"><summary>${T("scales.advanced")}</summary><dl class="identity-grid"><dt>${T("scales.lastSync")}</dt><dd>${s.last_session_at ? timeLabel(s.last_session_at, language) : T("scales.notYetSeen")}</dd></dl><p class="hint">${T("scales.advancedHint")}</p><div class="field-list">${scaleModel(s.model)?.transport === "classic" || scaleModel(s.model)?.localRoster ? "" : advanced.map(([key, label]) => `<label>${T(label)}<input type="number" name="${key}" value="${e(s[key] ?? 0)}"></label>`).join("")}</div>${scaleModel(s.model)?.classicGates ? `<p class="hint">${T(scaleModel(s.model)?.classicRoster ? "scales.classicRetainsSettings" : "scales.classicRetains")}</p>` : ""}</details>
     <div class="dialog-actions"><button>${T("scales.saveSettings")}</button><button class="secondary" type="button" data-close-dialog>${T("common.cancel")}</button></div></form>${scaleModel(s.model)?.localRoster ? "" : `<form action="/users/fetch-withings" method="post" class="modal-secondary-action">${hidden(csrf)}<input type="hidden" name="scale_id" value="${e(s.id)}"><button class="text-button">${!scaleModel(s.model)?.classicGates && !s.settings_ready ? T("scales.finishImport") : T("scales.importUsers")}</button></form>`}</dialog>`;
 }
 function batteryRow(s: Row, language: Language): string {
@@ -175,7 +175,6 @@ export function syncPage(
 export function settingsWorkspace(
   csrf: string,
   unit: string,
-  measurementUnit: string,
   separate: boolean,
   languagePreference: LanguagePreference = "auto",
   language: Language = "en",
@@ -189,19 +188,13 @@ export function settingsWorkspace(
           `<option value="${v}"${v === selected ? " selected" : ""}>${e(l)}</option>`,
       )
       .join("");
-  return `<section class="page-heading"><h1>${T("nav.settings")}</h1></section><div class="firmware-grid"><section><h2>${e(t("settings.display"))}</h2><form action="/preferences" method="post">${hidden(csrf)}<label>${e(t("settings.weightUnit"))}<select name="weight_unit">${options(
+  return `<section class="page-heading"><h1>${T("nav.settings")}</h1></section><div class="firmware-grid"><section><h2>${e(t("settings.display"))}</h2><form action="/preferences" method="post">${hidden(csrf)}<label>${e(t("settings.units"))}<select name="weight_unit">${options(
     [
-      ["kg", t("settings.unit.kg")],
-      ["lb", t("settings.unit.lb")],
-      ["st", t("settings.unit.st")],
+      ["kg", t("settings.units.kg")],
+      ["lb", t("settings.units.lb")],
+      ["st", t("settings.units.st")],
     ],
     unit,
-  )}</select></label><label>${e(t("settings.measurementUnit"))}<select name="measurement_unit">${options(
-    [
-      ["cm", t("settings.unit.cm")],
-      ["ftin", t("settings.unit.ftin")],
-    ],
-    measurementUnit,
   )}</select></label><label>${e(t("settings.language"))}<select name="language">${options(
     [
       ["auto", t("settings.languageAuto")],

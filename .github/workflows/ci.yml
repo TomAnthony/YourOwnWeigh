@@ -110,7 +110,14 @@ jobs:
           notes += ['', 'The bridge requires Python 3.11+ on macOS, Windows (Bluetooth LE scales only) or Linux with BlueZ. Install the wheel with pip.',
                     'The signed Apple Health Shortcut is included with configuration placeholders.',
                     'Download the repository source for local server or Cloudflare setup.']
-          (root / 'dist/RELEASE-NOTES.md').write_text('\n'.join(notes) + '\n')
+          # Hand-written notes for this version go above the generated part. A
+          # release needs them; a prerelease (a hyphen in the version) may go without.
+          written = root / f'release-notes/v{web_version}.md'
+          text = written.read_text(encoding='utf-8').strip() if written.is_file() else ''
+          assert text or '-' in web_version, f'Write release-notes/v{web_version}.md for this release'
+          if text:
+              notes = [text, '', '---', ''] + notes
+          (root / 'dist/RELEASE-NOTES.md').write_text('\n'.join(notes) + '\n', encoding='utf-8')
           PY
       - name: Assemble Release Files
         run: |

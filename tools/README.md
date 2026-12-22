@@ -176,8 +176,12 @@ current UTC offset, next transition timestamp (or zero), and next offset.
 `ind.stp` is the diagnostic/transfer mask, `fm` the feature mask and `ws` the
 beta-host selector. Use existing values or an intentional test configuration.
 Temperature/weight units and gravity (`tmp`, `w`, `g`) retain their existing
-values because they are omitted. The tool does not send locale, account
-IDs, firmware offers or calibration data.
+values because they are omitted. That retention is this tool's own behaviour;
+for the models that have setup settings (see `server/README.md`), the YOW server
+sends `imt`, `f` and `g` from the scale's stored capture, the model
+defaults when there is no capture, or none of them when the capture has no
+usable values. The tool does not send
+locale, account IDs, firmware offers or calibration data.
 The clock is always synchronized to the computer's **current UTC**, never to a
 captured session timestamp. Without a profile, only `/once` succeeds; `/session`
 returns 503 while its complete request is still saved.

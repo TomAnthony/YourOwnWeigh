@@ -201,6 +201,10 @@ th {
 tr:hover td {
   background: #f7fbfa;
 }
+/* The Users rows are as tall as their Edit button; centre the cell text. */
+.users-table td {
+  vertical-align: middle;
+}
 .wide {
   overflow-x: auto;
 }
@@ -346,7 +350,8 @@ details > summary {
   font-weight: 400;
 }
 .field-pair input {
-  width: 4.5rem;
+  width: 5rem;
+  font-weight: 600;
 }
 .inline-form {
   display: flex;

@@ -28,7 +28,7 @@ import {
   translator,
   type MessageKey,
 } from "./i18n.ts";
-import { isBodyPlus, scaleModel } from "./models.ts";
+import { SCALE_MODELS, isBodyPlus, scaleModel } from "./models.ts";
 import {
   APPENDS_LOCAL_USERS,
   handleScaleRequest,
@@ -38,6 +38,7 @@ import {
   screenIds,
 } from "./scale_api.ts";
 import { chosenScreens, type ScreenChoice } from "./screens.ts";
+import { cmToFeet, feetToCm, kgToPounds, poundsToKg } from "./units.ts";
 import {
   dashboardPage,
   escapeHtml,
@@ -45,6 +46,7 @@ import {
   loginPage,
   readingsPage,
   setupPage,
+  severalScales,
   userReadingsPage,
   usersPage,
 } from "./ui.ts";
@@ -185,6 +187,12 @@ async function run(
     .prepare(sql)
     .bind(...args)
     .run();
+}
+async function scaleCount(db: D1Database): Promise<number> {
+  return (
+    (await one<{ count: number }>(db, "SELECT COUNT(*) AS count FROM scales"))
+      ?.count ?? 0
+  );
 }
 async function setting(db: D1Database, key: string): Promise<string | null> {
   return (
@@ -339,6 +347,14 @@ function formInteger(form: FormData, key: string, fallback?: number): number {
 function formNumber(form: FormData, key: string): number {
   const value = Number(formText(form, key));
   if (!Number.isFinite(value)) throw new Error(`Invalid ${key}`);
+  return value;
+}
+/** One half of a two-part field such as stone and pounds. An empty or
+ * oversized half would otherwise pass unnoticed inside a plausible total. */
+function formPart(form: FormData, key: string, below: number): number {
+  const value = formNumber(form, key);
+  if (!formText(form, key).trim() || value < 0 || value >= below)
+    throw new Error(`Invalid ${key}`);
   return value;
 }
 function canonicalMac(value: string): string {
@@ -872,10 +888,33 @@ async function screenChoiceUpdates(
   }
   return statements;
 }
-function parsedUser(
-  form: FormData,
-  measurementUnit = "cm",
-): {
+/** The recognition weight in kilograms, whichever unit the form was shown in. */
+function recognitionWeight(form: FormData): number {
+  if (!form.has("reference_weight_lb"))
+    return formNumber(form, "reference_weight_kg");
+  const kg = form.has("reference_weight_st")
+    ? poundsToKg(
+        formPart(form, "reference_weight_lb", 14),
+        formPart(form, "reference_weight_st", 100),
+      )
+    : poundsToKg(formNumber(form, "reference_weight_lb"));
+  // An untouched field keeps the exact stored weight instead of its rounded one.
+  const stored = Number(formText(form, "reference_weight_stored_kg"));
+  return stored > 0 && kgToPounds(stored) === kgToPounds(kg) ? stored : kg;
+}
+/** The height in centimetres, whichever unit the form was shown in. */
+function personHeight(form: FormData): number {
+  if (!form.has("height_ft")) return Math.round(formNumber(form, "height_cm"));
+  const feet = formPart(form, "height_ft", 10);
+  const inches = formPart(form, "height_in", 12);
+  // An untouched field keeps the stored height: an inch covers several of them.
+  const stored = Number(formText(form, "height_stored_cm"));
+  const shown = cmToFeet(stored);
+  return stored > 0 && shown.feet === feet && shown.inches === inches
+    ? Math.round(stored)
+    : feetToCm(feet, inches);
+}
+function parsedUser(form: FormData): {
   name: string;
   short: string;
   height: number;
@@ -887,35 +926,58 @@ function parsedUser(
 } {
   const name = formText(form, "name").trim();
   const short = formText(form, "short_name").trim().toUpperCase();
-  // Height is always stored in centimetres; feet/inches is only a display unit.
-  const height =
-    measurementUnit === "ftin"
-      ? Math.round(
-          (formNumber(form, "height_ft") * 12 + formNumber(form, "height_in")) *
-            2.54,
-        )
-      : Math.round(formNumber(form, "height_cm"));
+  const height = personHeight(form);
   const dob = formText(form, "birth_date") || null;
+  // An empty age field reads as 0, so say which of the two is missing.
+  if (!dob && !formText(form, "age_years").trim())
+    throw new Error("Enter a date of birth or an age");
   const age = dob ? dateAge(dob) : formNumber(form, "age_years");
   const sex = formInteger(form, "sex");
-  const weight = formNumber(form, "reference_weight_kg");
+  const weight = recognitionWeight(form);
   const scales = form.getAll("scales").map((value) => Number(value));
+  // Each check names its field; the form shows the same bounds.
+  if (!name || name.length > 100)
+    throw new Error("Enter a name of up to 100 characters");
+  if (!SHORT.test(short))
+    throw new Error("Short name must be one to three letters or digits");
+  if (!(height >= 80 && height <= 250))
+    throw new Error("Height must be between 80 and 250 cm");
+  if (!(age >= 1 && age <= 120))
+    throw new Error("Age must be between 1 and 120 years");
+  if (!(weight >= 2 && weight <= 500))
+    throw new Error("Recognition weight must be between 2 and 500 kg");
   if (
-    !name ||
-    name.length > 100 ||
-    !SHORT.test(short) ||
-    !Number.isFinite(height) ||
-    height < 80 ||
-    height > 250 ||
-    age < 1 ||
-    age > 120 ||
     ![0, 1].includes(sex) ||
-    weight < 2 ||
-    weight > 500 ||
     scales.some((id) => !Number.isInteger(id) || id < 1)
   )
     throw new Error("Invalid profile fields");
   return { name, short, height, age, dob, sex, weight, scales };
+}
+/** Active people with this short name, at most two (enough to spot a clash). */
+function activeByShortName(
+  db: D1Database,
+  short: string,
+  exceptId = 0,
+): Promise<{ id: number; name: string }[]> {
+  return rows<{ id: number; name: string }>(
+    db,
+    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND id<>? ORDER BY id LIMIT 2",
+    short.toUpperCase(),
+    exceptId,
+  );
+}
+// The scale shows the short name to tell people apart, and the Readings API
+// accepts it as a user reference, so adding, editing or naming a person
+// refuses one another active person already has. Retired people keep theirs
+// without blocking it. Imports (Withings, backup) are not checked and may
+// still bring a duplicate; the Readings API answers that with 409.
+async function assertShortNameFree(
+  db: D1Database,
+  short: string,
+  exceptId = 0,
+): Promise<void> {
+  if ((await activeByShortName(db, short, exceptId)).length)
+    throw new Error(`Short name ${short} is already used by another person`);
 }
 
 // Failed attempts only: ordinary household polling never consumes this budget.
@@ -1015,11 +1077,7 @@ async function resolveApiUser(
       )) ?? json({ error: "Unknown user" }, 404)
     );
   }
-  const matches = await rows<{ id: number; name: string }>(
-    db,
-    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 ORDER BY id LIMIT 2",
-    userRef.toUpperCase(),
-  );
+  const matches = await activeByShortName(db, userRef);
   if (matches.length > 1)
     return json(
       { error: "ambiguous short name; use the numeric user ID" },
@@ -1390,13 +1448,20 @@ async function enrollDevice(
   return saved;
 }
 async function queueRosterEdits(db: D1Database) {
+  const classicRoster = Object.keys(SCALE_MODELS).filter(
+    (model) => SCALE_MODELS[model].classicRoster,
+  );
   for (const scale of await rows(
     db,
-    "SELECT * FROM scales WHERE model IN ('WBS06','WBS04') AND settings_ready=1 AND roster_snapshot IS NOT NULL",
+    "SELECT * FROM scales WHERE roster_snapshot IS NOT NULL AND " +
+      "((model IN ('WBS06','WBS04') AND settings_ready=1) OR " +
+      `model IN (${classicRoster.map(() => "?").join(",")}))`,
+    ...classicRoster,
   )) {
-    // Both models also carry local users outside their seed roster, so any
+    // WBS06 and WBS04 also carry local users outside their seed roster, so any
     // user change (added, edited, moved off this scale) may alter what they
-    // receive.
+    // receive. Classic-roster models never set settings_ready, and their
+    // seed people are overlaid with the current user data on every session.
     try {
       await roster({ DB: db }, scale as any);
       await run(db, "UPDATE scales SET roster_enabled=1 WHERE id=?", scale.id);
@@ -1902,11 +1967,11 @@ export async function handleApp(
         readings,
         users,
         (await setting(db, "display_weight_unit")) ?? "kg",
-        (await setting(db, "display_measurement_unit")) ?? "cm",
         csrf,
         metrics,
         metric,
         language,
+        severalScales(await scaleCount(db)),
       ),
       "/readings",
     );
@@ -1938,6 +2003,7 @@ export async function handleApp(
         metrics,
         metric,
         language,
+        severalScales(await scaleCount(db)),
       ),
       "/readings",
     );
@@ -2080,7 +2146,6 @@ export async function handleApp(
         scales,
         memberships,
         csrf,
-        (await setting(db, "display_measurement_unit")) ?? "cm",
         preview,
         env.captureWithings ? "verified-tls" : undefined,
         scales.some((scale) => scale.id === importScaleId)
@@ -2088,6 +2153,7 @@ export async function handleApp(
           : undefined,
         language,
         screens,
+        (await setting(db, "display_weight_unit")) ?? "kg",
       ),
       "/users",
     );
@@ -2109,7 +2175,6 @@ export async function handleApp(
       settingsWorkspace(
         csrf,
         (await setting(db, "display_weight_unit")) ?? "kg",
-        (await setting(db, "display_measurement_unit")) ?? "cm",
         mode === "separate" ||
           (mode === null && !!(await setting(db, "api_password"))),
         languagePreference,
@@ -2304,9 +2369,6 @@ async function browserPost(
       const unit = formText(form, "weight_unit");
       if (!["kg", "lb", "st"].includes(unit))
         throw new Error("Invalid display unit");
-      const measurementUnit = formText(form, "measurement_unit");
-      if (!["cm", "ftin"].includes(measurementUnit))
-        throw new Error("Invalid measurement unit");
       const preference =
         formText(form, "language") ||
         ((await setting(db, "display_language")) ?? "auto");
@@ -2314,7 +2376,6 @@ async function browserPost(
         throw new Error("Invalid display language");
       await db.batch([
         saveSetting(db, "display_weight_unit", unit),
-        saveSetting(db, "display_measurement_unit", measurementUnit),
         saveSetting(db, "display_language", preference),
       ]);
       return go("/settings", "Display settings saved");
@@ -2570,8 +2631,18 @@ async function browserPost(
           zoneTriplet(timeZone);
         }
         if (scaleModel(scale.model)?.classicGates) {
-          if (formText(form, "roster_enabled") === "1")
-            throw new Error("On-scale roster delivery is not implemented for this model");
+          if (formText(form, "roster_enabled") === "1") {
+            if (!scaleModel(scale.model)?.classicRoster)
+              throw new Error(
+                "On-scale roster delivery is not implemented for this model",
+              );
+            await roster({ DB: db }, scale as any);
+            await run(
+              db,
+              "UPDATE scales SET roster_enabled=1 WHERE id=?",
+              id,
+            );
+          }
           await run(
             db,
             "UPDATE scales SET label=?,time_zone=? WHERE id=?",
@@ -2605,8 +2676,8 @@ async function browserPost(
           weight > 255
         )
           throw new Error("Invalid scale settings");
-        const roster = formText(form, "roster_enabled") === "1" ? 1 : 0;
-        if (roster) safeRoster(scale, await activeMembers(db, id));
+        const rosterEnabled = formText(form, "roster_enabled") === "1" ? 1 : 0;
+        if (rosterEnabled) safeRoster(scale, await activeMembers(db, id));
         await run(
           db,
           "UPDATE scales SET label=?,goff=?,dst=?,ngoff=?,time_zone=?,feature_mask=?,debug_mask=0,beta_ws=?,temp_code=?,weight_code=?,settings_ready=?,roster_enabled=? WHERE id=?",
@@ -2620,7 +2691,7 @@ async function browserPost(
           tmp,
           weight,
           formText(form, "settings_ready") === "1" ? 1 : 0,
-          roster,
+          rosterEnabled,
           id,
         );
         return go(`/scales#scale-${id}`, "Scale configuration saved");
@@ -2696,10 +2767,8 @@ async function browserPost(
     }
 
     if (path === "/users") {
-      const user = parsedUser(
-        form,
-        (await setting(db, "display_measurement_unit")) ?? "cm",
-      );
+      const user = parsedUser(form);
+      await assertShortNameFree(db, user.short);
       const highest = await one<{ id: number }>(
         db,
         "SELECT COALESCE(MAX(id),0)+1 AS id FROM users",
@@ -2829,10 +2898,16 @@ async function browserPost(
         await queueRosterEdits(db);
         return go("/users", "User retired; historical readings remain");
       }
-      const user = parsedUser(
-        form,
-        (await setting(db, "display_measurement_unit")) ?? "cm",
+      const user = parsedUser(form);
+      // Only an active person's changed short name is checked, so people who
+      // already share one (from an import) can still be edited.
+      const current = await one<{ short_name: string; active: number }>(
+        db,
+        "SELECT short_name,active FROM users WHERE id=?",
+        id,
       );
+      if (current?.active && current.short_name.toUpperCase() !== user.short)
+        await assertShortNameFree(db, user.short, id);
       const memberships = await updateMemberships(db, id, user.scales);
       const screens = await screenChoiceUpdates(db, id, form, user.scales);
       await db.batch([
@@ -2902,12 +2977,8 @@ async function browserPost(
       );
       if (existing && !existing.active)
         throw new Error("Choose a scale user from this reading");
-      const user = existing
-        ? null
-        : parsedUser(
-            form,
-            (await setting(db, "display_measurement_unit")) ?? "cm",
-          );
+      const user = existing ? null : parsedUser(form);
+      if (user) await assertShortNameFree(db, user.short);
       // Keep every existing membership; naming a scale user from a second
       // scale's backlog must not remove them from the first scale. Scales
       // whose stored roster lists a new person keep them too: roster() drops

@@ -318,6 +318,51 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result["transferred"])
                 self.assertEqual(progress[-1], ("transfer_complete", 1200, 1200))
 
+    async def test_wbs05_classic_probe_and_ota(self):
+        for version in (1651, 100):
+            with self.subTest(version=version):
+                transport = MockTransport("WBS03")
+                transport.max_write = 516
+                transport.ota_packet_size, transport.ota_window = 512, 4
+                frame = probe("WBS05", name="Body+", boot=6, firmware=version)
+                with patch(__name__ + ".probe", return_value=frame):
+                    identity = await transport.session.probe()
+                self.assertEqual(identity["model"], "WBS05")
+                self.assertEqual(identity["transport"], "classic")
+                self.assertTrue(identity["supported"])
+                self.assertIsNone(identity["connectionWarning"])
+                self.assertEqual(transport.session.mtu, 512)
+                caps = identity["capabilities"]
+                self.assertTrue(caps["ota"])
+                self.assertEqual(caps["serverWrite"], version == 100)
+                self.assertTrue(caps["wifiWrite"])
+                self.assertTrue(caps["enrollment"])
+                self.assertEqual(
+                    [Decoder().feed(p[4:])[0].command for p in transport.sent if p != b"\x01\x00"],
+                    [0x101],
+                )
+                before = len(transport.sent)
+                image = (bytes(range(256)) * 9)[:512 * 4 + 7]
+                progress = []
+                result = await transport.session.install(image, lambda *p: progress.append(p))
+                self.assertTrue(result["transferred"])
+                packets = transport.sent[before + 1:]  # Skip framed START.
+                self.assertEqual(b"".join(p[4:] for p in packets), image)
+                self.assertTrue(all(len(p) == 516 for p in packets[:-1]))
+                self.assertEqual(progress[-1], ("transfer_complete", len(image), len(image)))
+
+    async def test_wbs05_classic_rejects_insufficient_mtu_before_erase(self):
+        transport = MockTransport("WBS03")
+        transport.max_write = 515
+        frame = probe("WBS05", name="Body+", boot=6, firmware=1651)
+        with patch(__name__ + ".probe", return_value=frame):
+            await transport.session.probe()
+        before = list(transport.sent)
+        with self.assertRaisesRegex(ProtocolError, "RFCOMM MTU"):
+            await transport.session.install(bytes(1200), lambda *p: None)
+        self.assertEqual(transport.sent, before)
+        self.assertFalse(transport.session.ota_started)
+
     async def test_wbs05_requires_matching_service_identity_and_reviewed_version(self):
         for changes in (
             {"name": "Body"}, {"boot": 4}, {"hardware": 1},
