@@ -377,3 +377,55 @@ test("the screen choice survives backup and restore; older backups have none", a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Profiles a local roster sends no body-composition screens for.
+const WITHOUT_COMPOSITION = [
+  ["under 18", "age_years=17"],
+  ["over 99", "age_years=100"],
+  ["too short", "height_cm=89"],
+  ["too tall", "height_cm=250"],
+  ["too light", "reference_weight_kg=28"],
+  ["too heavy", "reference_weight_kg=271"],
+] as const;
+
+test("a local roster keeps the weight-only list for people without body composition, whatever they chose", async () => {
+  for (const [label, profile] of WITHOUT_COMPOSITION) {
+    const { dir, db, scale, stored } = await household("WBS05");
+    const cs = async () =>
+      ((await roster({ DB: db }, await scale())) as any[]).map((u) => u.cs);
+    try {
+      await db.prepare("UPDATE scale_users SET screens='16,1'").run();
+      assert.deepEqual(await cs(), ["2,16,1"], label);
+
+      await db.prepare(`UPDATE users SET ${profile}`).run();
+      assert.deepEqual(await cs(), ["2"], label);
+
+      // The choice is kept and applies again once the profile qualifies.
+      assert.equal(await stored(), "16,1", label);
+      await db
+        .prepare(
+          "UPDATE users SET age_years=40,height_cm=170,reference_weight_kg=60",
+        )
+        .run();
+      assert.deepEqual(await cs(), ["2,16,1"], label);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a local roster offers no screen choice to people without body composition", async () => {
+  for (const [label, profile] of WITHOUT_COMPOSITION) {
+    const { dir, db, scale } = await household("WBS05");
+    const choosers = async () => [
+      ...(await screenChoices({ DB: db }, await scale())).keys(),
+    ];
+    try {
+      assert.deepEqual(await choosers(), [17], label);
+      await db.prepare(`UPDATE users SET ${profile}`).run();
+      assert.deepEqual(await choosers(), [], label);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
