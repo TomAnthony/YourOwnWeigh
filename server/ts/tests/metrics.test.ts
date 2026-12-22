@@ -412,6 +412,28 @@ for (const model of ["WBS05", "WBS05S"]) test(`${model} imports local users, ser
   }
 });
 
+test("WBS05 session and screen endpoint serve a person's screen choice", async () => {
+  const h = await harness("WBS05");
+  try {
+    await h.db
+        .prepare("UPDATE scale_users SET screens='16,6,1' WHERE scale_id=? AND user_id=17")
+        .bind(h.scaleId)
+        .run();
+    const session = (await (await h.open()).json() as any).body;
+    assert.deepEqual(session.sp.users.map((u: any) => [u.id, u.cs]), [[17, "2,16,6,1"]]);
+    const screen = await h.post("/v2/screen", { sessionid: session.sessionid, action: "getbydeviceid" });
+    assert.equal(screen.status, 200);
+    assert.deepEqual((await screen.json() as any).body, {
+      device: [], user: [{ userid: 17, screens: [
+          { id: 2, src: 1, embid: 2, rk: 1 }, { id: 16, src: 1, embid: 16, rk: 2 },
+          { id: 6, src: 1, embid: 6, rk: 3 }, { id: 1, src: 1, embid: 1, rk: 4 },
+        ] }],
+    });
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("Body+ session sends the setup settings from its captured profile, or none when they are unusable", async () => {
   const capture = (ind: unknown) =>
     JSON.stringify({ format: "WBS06-Withings-readonly-baseline-v1", ind });
