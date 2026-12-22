@@ -135,8 +135,11 @@ function validAccounts(value: string): void {
     throw new Error("Invalid access settings");
   const names = new Set<string>();
   for (const a of list) {
+    // Same rule as the database (COLLATE NOCASE): only A-Z ignore case.
     const name =
-      typeof a?.username === "string" ? a.username.toLowerCase() : "";
+      typeof a?.username === "string"
+        ? a.username.replace(/[A-Z]/g, (c: string) => c.toLowerCase())
+        : "";
     if (
       !name ||
       a.username.length > 64 ||
@@ -532,6 +535,17 @@ export async function commitBackup(
         )
         .bind(id, id),
     );
+  // Deleting the users also deletes which people each account may see. Unless
+  // the backup's accounts replace them, remember those links for the end.
+  const keepLinks = mode === "replace" && !restoreAccess;
+  if (keepLinks)
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO backup_staging_rows(import_id,section,row_number,row_json,expires_at) SELECT ?,'__links__',0,json_group_array(json_object('account_id',l.account_id,'user_id',l.user_id,'name',u.name)),? FROM account_users l JOIN users u ON u.id=l.user_id",
+        )
+        .bind(id, now() + 900),
+    );
   if (mode === "replace") {
     for (const table of [
       "device_sessions",
@@ -607,6 +621,17 @@ export async function commitBackup(
         .bind(id),
     );
   }
+  // The same ID can be someone else in another household's backup, so the name
+  // has to match as well, here and when a merge restores the accounts; an
+  // administrator links anyone who was renamed.
+  if (keepLinks)
+    statements.push(
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO account_users(account_id,user_id) SELECT json_extract(l.value,'$.account_id'),u.id FROM backup_staging_rows s, json_each(s.row_json) l JOIN users u ON u.id=json_extract(l.value,'$.user_id') AND u.name=json_extract(l.value,'$.name') WHERE s.import_id=? AND s.section='__links__'",
+        )
+        .bind(id),
+    );
   if (restoreAccess) {
     statements.push(
       db.prepare(
@@ -634,7 +659,7 @@ export async function commitBackup(
     statements.push(
       db
         .prepare(
-          `INSERT OR IGNORE INTO account_users(account_id,user_id) SELECT c.id,p.value FROM backup_staging_rows s, json_each(json_extract(s.row_json,'$.value')) a, json_each(json_extract(a.value,'$.people')) p JOIN accounts c ON c.username=json_extract(a.value,'$.username') WHERE s.import_id=? AND s.section='accessSettings' AND json_extract(s.row_json,'$.key')='accounts' AND EXISTS (SELECT 1 FROM users u WHERE u.id=p.value)`,
+          `INSERT OR IGNORE INTO account_users(account_id,user_id) SELECT c.id,p.value FROM backup_staging_rows s, json_each(json_extract(s.row_json,'$.value')) a, json_each(json_extract(a.value,'$.people')) p JOIN accounts c ON c.username=json_extract(a.value,'$.username') WHERE s.import_id=? AND s.section='accessSettings' AND json_extract(s.row_json,'$.key')='accounts' AND EXISTS (SELECT 1 FROM users u JOIN backup_staging_rows b ON b.import_id=s.import_id AND b.section='users' AND json_extract(b.row_json,'$.id')=u.id AND json_extract(b.row_json,'$.name')=u.name WHERE u.id=p.value)`,
         )
         .bind(id),
     );

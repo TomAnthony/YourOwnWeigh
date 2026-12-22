@@ -24,6 +24,12 @@ omit `group_json`; import supplies `null`. These JSON strings are validated befo
 staging, and richer readings and existing weight-only Health receipts survive
 both merge and replace.
 
+`accessSettings` carries the Sync API password settings and an `accounts` entry:
+a JSON string listing each account's username, password hash, role, disabled
+flag, external sign-in identity and the IDs of its people. Backups made before
+accounts existed carry `admin_password` instead; restoring one creates the
+administrator from it.
+
 User rows include nullable `reference_weight_at`, the measurement timestamp used
 with the recognition weight. Older backups may omit it; import supplies `null`
 and the next roster sync learns from existing assigned readings.
@@ -33,7 +39,11 @@ at most 10 MiB / 25,000 household rows, and stages rows for 15 minutes. It rende
 containing `import_id` and a digest. `POST /api/backup/commit` requires these,
 `_csrf`, `mode=merge|replace`, and `confirmed=1`, all from the same admin session.
 `restore_access=1` explicitly restores included access settings and signs out
-existing sessions. Otherwise current passwords remain.
+existing sessions; the backup's accounts replace all current ones. Otherwise
+current accounts and passwords remain. In both cases an account is only linked to
+a person whose ID and name match in the household and the backup, because the same
+ID can be someone else in another household. Link anyone else again on the Admin
+page.
 
 Merge keeps local edits, matches users by numeric Withings ID and scales by MAC,
 and remaps reading/scale references while deduplicating readings and receipts.

@@ -1022,12 +1022,16 @@ function activeByShortName(
   db: D1Database,
   short: string,
   exceptId = 0,
+  onlyIds: number[] | null = null,
 ): Promise<{ id: number; name: string }[]> {
+  const only = onlyIds && JSON.stringify(onlyIds);
   return rows<{ id: number; name: string }>(
     db,
-    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND id<>? ORDER BY id LIMIT 2",
+    "SELECT id,name FROM users WHERE UPPER(short_name)=? AND active=1 AND id<>? AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) ORDER BY id LIMIT 2",
     short.toUpperCase(),
     exceptId,
+    only,
+    only,
   );
 }
 // The scale shows the short name to tell people apart, and the Readings API
@@ -1097,6 +1101,17 @@ async function authLimit(
   );
   return (row?.attempts ?? 0) >= 20;
 }
+/** Basic auth credentials as text: UTF-8, or Latin-1 from older clients. */
+function decodeBasic(encoded: string): string {
+  const latin1 = atob(encoded);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(latin1, (char) => char.charCodeAt(0)),
+    );
+  } catch {
+    return latin1;
+  }
+}
 /** Who a Sync API caller is: the whole household or only some people. */
 type SyncScope = { all: true } | { all: false; userIds: number[] };
 /**
@@ -1113,7 +1128,7 @@ async function readingsScope(
   const authorization = request.headers.get("Authorization") ?? "";
   if (/^Basic /i.test(authorization)) {
     try {
-      const decoded = atob(authorization.slice(6));
+      const decoded = decodeBasic(authorization.slice(6));
       const colon = decoded.indexOf(":");
       const name = colon > 0 ? decoded.slice(0, colon) : "";
       const password = colon > 0 ? decoded.slice(colon + 1) : "";
@@ -1184,19 +1199,17 @@ async function resolveApiUser(
   userRef: string,
   scope: SyncScope,
 ): Promise<{ id: number; name: string } | Response> {
-  const user = await resolveApiPerson(db, userRef);
-  // An account never learns whether a person outside its scope exists.
-  if (user instanceof Response || scope.all || scope.userIds.includes(user.id))
-    return user;
-  return json({ error: "Unknown user" }, 404);
-}
-async function resolveApiPerson(
-  db: D1Database,
-  userRef: string,
-): Promise<{ id: number; name: string } | Response> {
+  // An account never learns whether a person outside its scope exists, so only
+  // its own people are looked up, also for an ambiguous short name.
+  const onlyIds = scope.all ? null : scope.userIds;
   if (/^\d+$/.test(userRef)) {
     const id = Number(userRef);
-    if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647)
+    if (
+      !Number.isSafeInteger(id) ||
+      id < 1 ||
+      id > 2147483647 ||
+      (onlyIds && !onlyIds.includes(id))
+    )
       return json({ error: "Unknown user" }, 404);
     return (
       (await one<{ id: number; name: string }>(
@@ -1206,7 +1219,7 @@ async function resolveApiPerson(
       )) ?? json({ error: "Unknown user" }, 404)
     );
   }
-  const matches = await activeByShortName(db, userRef);
+  const matches = await activeByShortName(db, userRef, 0, onlyIds);
   if (matches.length > 1)
     return json(
       { error: "ambiguous short name; use the numeric user ID" },

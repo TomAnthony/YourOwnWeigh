@@ -554,6 +554,103 @@ test("a backup carries the accounts and their people, restoring access replaces 
   }
 });
 
+test("replacing the household without restoring access keeps the accounts' people", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    for (const username of ["jane", "bob"])
+      await admin.post("/accounts", { username, password: "some-password-1", role: "user" }, "/admin");
+    const links = async () =>
+      (
+        await h.db
+          .prepare("SELECT a.username,l.user_id FROM account_users l JOIN accounts a ON a.id=l.account_id ORDER BY l.user_id")
+          .all<{ username: string; user_id: number }>()
+      ).results.map((r) => `${r.username}:${r.user_id}`);
+    assert.deepEqual(await links(), ["jane:1", "bob:2"]);
+    const backup = await exportBackup(h.db);
+    const replace = async (data: unknown) => {
+      const preview = await stageBackup(h.db, JSON.stringify(data), "admin");
+      await commitBackup(h.db, preview.id, preview.digest, "admin", "replace", false);
+    };
+    await replace(backup);
+    assert.deepEqual(await links(), ["jane:1", "bob:2"]);
+    // In another household's backup the same ID can be a different person.
+    const other = structuredClone(backup);
+    other.sections.users = other.sections.users.map((u) =>
+      u.id === 2 ? { ...u, name: "Someone Else", short_name: "SOM" } : u,
+    );
+    await replace(other);
+    assert.deepEqual(await links(), ["jane:1"]);
+    assert.equal(
+      await h.db.prepare("SELECT 1 AS x FROM backup_staging_rows").first(),
+      null,
+    );
+  } finally {
+    h.close();
+  }
+});
+
+test("merging with restored access never links an account to someone else with the same ID", async () => {
+  const source = await household();
+  const target = await household();
+  try {
+    const admin = await adminBrowser(source.env);
+    // Names differ only in an umlaut's case: two accounts for the database.
+    for (const username of ["jane", "jürgen", "JÜRGEN"])
+      assert.match(
+        location(await admin.post("/accounts", { username, password: "some-password-1", role: "user" }, "/admin")),
+        /Account\+(created|saved)/,
+      );
+    await source.db
+      .prepare("INSERT OR IGNORE INTO account_users(account_id,user_id) SELECT id,2 FROM accounts WHERE username='jane'")
+      .run();
+    await target.db.prepare("UPDATE users SET name='Someone Else',short_name='SOM' WHERE id=1").run();
+    const preview = await stageBackup(target.db, JSON.stringify(await exportBackup(source.db)), "admin");
+    await commitBackup(target.db, preview.id, preview.digest, "admin", "merge", true);
+    assert.deepEqual(
+      (
+        await target.db
+          .prepare("SELECT a.username,l.user_id FROM account_users l JOIN accounts a ON a.id=l.account_id")
+          .all<{ username: string; user_id: number }>()
+      ).results.map((r) => `${r.username}:${r.user_id}`),
+      ["jane:2"],
+    );
+  } finally {
+    source.close();
+    target.close();
+  }
+});
+
+test("the Sync API reads UTF-8 names and hides a short name shared with someone else", async () => {
+  const h = await household();
+  try {
+    const admin = await adminBrowser(h.env);
+    const password = "pässwort-€-123";
+    await admin.post("/accounts", { username: "jürgen", password, role: "user" }, "/admin");
+    await h.db
+      .prepare("INSERT INTO account_users(account_id,user_id) SELECT id,1 FROM accounts WHERE username='jürgen'")
+      .run();
+    // Only an import can bring a second active JAN.
+    await h.db.prepare("UPDATE users SET short_name='JAN' WHERE id=2").run();
+    const get = (credentials: Buffer, person: string) =>
+      handleApp(
+        new Request(`${ORIGIN}/api/users/${person}/readings`, {
+          headers: { Authorization: `Basic ${credentials.toString("base64")}` },
+        }),
+        h.env,
+      );
+    const own = Buffer.from(`jürgen:${password}`, "utf8");
+    assert.equal((await get(own, "JAN")).status, 200);
+    assert.equal((await get(own, "1")).status, 200);
+    assert.equal((await get(own, "2")).status, 404);
+    assert.equal((await get(Buffer.from(`owner:${PASSWORD}`), "JAN")).status, 409);
+    await admin.post("/accounts", { username: "käthe", password: "latin1-pässwort", role: "admin" }, "/admin");
+    assert.equal((await get(Buffer.from("käthe:latin1-pässwort", "latin1"), "1")).status, 200);
+  } finally {
+    h.close();
+  }
+});
+
 test("accounts rename themselves; names stay unique", async () => {
   const h = await household();
   try {
