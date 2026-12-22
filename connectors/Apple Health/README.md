@@ -7,7 +7,7 @@ Import one selected user's weight readings into that person's Apple Health accou
 **You can install and configure the Shortcut on your Mac**, then let Shortcuts' iCloud sync copy it to your iPhone. Enable iCloud Sync for Shortcuts on both devices using the same Apple Account. Alternatively, open the file directly on the iPhone.
 
 1. Open [YourOwnWeigh Sync.shortcut](YourOwnWeigh%20Sync.shortcut) and add it to Shortcuts.
-2. Edit the first three Text actions: the full server URL **including `https://`** (no trailing slash), the **Sync API password** from Settings, and a numeric user ID or unique three-letter display name. By default this is your admin password; use the separate Sync password if you set one. Never use the device secret.
+2. Edit the first three Text actions: the full server URL **including `https://`** (no trailing slash), the **Sync API password** from Admin, and a numeric user ID or unique three-letter display name. By default this is an administrator's password; use the separate Sync password if you set one. Never use the device secret.
 3. Run it **on the iPhone** and grant permission to reach the server and write Weight samples to Health. The Health action should show Type **Weight**, a **Weight kg** variable and a **Date** variable. The Mac is useful for editing and syncing the Shortcut, not for running the Health import.
 4. Check a reading's value and date in Health. Tap the Shortcut whenever you want to sync manually.
 

@@ -74,9 +74,9 @@ export function severalScales(count: number): boolean {
 export function scaleBatteries(
   scales: Row[],
   language: Language = "en",
+  named = severalScales(scales.length),
 ): string {
   const t = translator(language);
-  const named = severalScales(scales.length);
   const badges = scales
     .map((s) => {
       const level = batteryOf(s);
@@ -179,20 +179,30 @@ export function layout(
   title: string,
   body: string,
   csrf: string,
-  loggedIn: boolean,
+  account: { username: string; role: string } | null,
   notice = "",
   active = "",
   language: Language = "en",
 ): string {
   const t = translator(language);
+  const loggedIn = account !== null;
   const links = [
     ["/", t("nav.dashboard")],
     ["/readings", t("nav.readings")],
-    ["/scales", t("nav.scales")],
-    ["/users", t("nav.users")],
+    ...(account?.role === "admin"
+      ? [
+          ["/scales", t("nav.scales")],
+          ["/users", t("nav.users")],
+        ]
+      : []),
     ["/sync", t("nav.sync")],
-    ["/settings", t("nav.settings")],
-    ["/firmware", t("nav.firmware")],
+    ...(account?.role === "admin"
+      ? [
+          ["/firmware", t("nav.firmware")],
+          ["/admin", t("nav.admin")],
+        ]
+      : []),
+    ["/account", t("nav.account")],
   ];
   return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>${e(title)} · YourOwnWeigh</title><link rel="icon" href="/favicon.png" type="image/png">
@@ -219,14 +229,14 @@ export function setupPage(
   const T = (key: MessageKey) => e(t(key));
   if (bootstrapRequired && !unlocked)
     return `<section><h1>${T("setup.welcome")}</h1><p>${T("setup.tokenIntro")}</p><form method="post">${hidden(csrf)}<input type="hidden" name="step" value="bootstrap"><label>${T("setup.token")}<input name="bootstrap_token" type="password" required autocomplete="off"></label><button>${T("common.continue")}</button></form></section>`;
-  return `<section><h1>${T("setup.passwordTitle")}</h1><p>${T("setup.passwordIntro")}</p><form method="post">${hidden(csrf)}<input type="hidden" name="step" value="password"><label>${T("auth.adminPassword")}<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><label>${T("setup.confirmAdmin")}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
+  return `<section><h1>${T("setup.passwordTitle")}</h1><p>${T("setup.passwordIntro")}</p><form method="post">${hidden(csrf)}<input type="hidden" name="step" value="password"><label>${T("auth.username")}<input name="username" value="admin" maxlength="64" required autocomplete="username"></label><label>${T("auth.adminPassword")}<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><label>${T("setup.confirmAdmin")}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
     <label><input type="checkbox" name="separate_sync" value="1" data-toggle="setup-sync-fields"> ${T("sync.alternativePassword")}</label><div id="setup-sync-fields" hidden><label>${T("setup.syncPassword")}<input name="sync_password" type="password" minlength="8" autocomplete="new-password"></label><label>${T("setup.syncConfirm")}<input name="sync_confirm" type="password" minlength="8" autocomplete="new-password"></label></div><button>${T("setup.create")}</button></form></section>`;
 }
 export function loginPage(
   csrf: string,
   t: Translate = translator("en"),
 ): string {
-  return `<section><h1>${e(t("auth.signIn"))}</h1><form method="post">${hidden(csrf)}<label>${e(t("auth.adminPassword"))}<input name="password" type="password" required></label><button>${e(t("auth.signIn"))}</button></form></section>`;
+  return `<section><h1>${e(t("auth.signIn"))}</h1><form method="post">${hidden(csrf)}<label>${e(t("auth.username"))}<input name="username" required autocomplete="username"></label><label>${e(t("auth.password"))}<input name="password" type="password" required autocomplete="current-password"></label><button>${e(t("auth.signIn"))}</button></form></section>`;
 }
 function readingTime(row: Row, language: Language = "en"): string {
   const trusted = row.time_quality === "trusted";
@@ -257,14 +267,15 @@ export function dashboardPage(
   unit: string,
   scales: Row[] = [],
   language: Language = "en",
+  showScale = severalScales(scales.length),
+  isAdmin = true,
 ): string {
   const t = translator(language);
-  const showScale = severalScales(scales.length);
   const selections = Object.fromEntries(
     cards.map(({ user, metric = 1 }) => [`metric_${user.id}`, metric]),
   );
   return `<section class="page-heading"><div><h1>${e(t("nav.dashboard"))}</h1></div><a class="button secondary" href="/readings">${e(t("dashboard.viewAllReadings"))}</a></section>
-  ${scaleBatteries(scales, language)}${
+  ${scaleBatteries(scales, language, showScale)}${
     cards.length
       ? `<div class="cards">${cards
           .map(
@@ -284,7 +295,9 @@ export function dashboardPage(
     }</section>`,
           )
           .join("")}</div>`
-      : `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
+      : isAdmin
+        ? `<section><p class="empty">${e(t("dashboard.noUsers"))}</p><a class="button" href="/firmware">${e(t("dashboard.addFirstScale"))}</a></section>`
+        : `<section><p class="empty">${e(t("account.noPeople"))}</p></section>`
   }`;
 }
 /** Scale user IDs of a reading that no local user has yet, retired users
@@ -324,6 +337,7 @@ export function readingsPage(
   metric = 1,
   language: Language = "en",
   showScale = true,
+  canDelete = true,
 ): string {
   const t = translator(language);
   const T = (key: MessageKey) => e(t(key));
@@ -342,11 +356,11 @@ export function readingsPage(
           r.user_id
             ? "—"
             : `<div class="actions">${
-                unnamed.length
+                canDelete && unnamed.length
                   ? `<button type="button" class="secondary" data-open-dialog="name-scale-user-${e(r.id)}">${T("readings.nameScaleUser")}</button>`
                   : ""
               }${active.length ? `<form class="inline-form" action="/readings/${e(r.id)}/assign" method="post">${hidden(csrf)}<label class="hint">${T("readings.assignTo")}</label><select name="user_id" required><option value="">${T("readings.chooseUser")}</option>${active.map((u) => option(u.id, u.name, "")).join("")}</select><button>${T("readings.assign")}</button></form>` : ""}
-      <form action="/readings/${e(r.id)}/delete" method="post" data-confirm="${T("readings.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("common.delete")}</button></form></div>`
+      ${canDelete ? `<form action="/readings/${e(r.id)}/delete" method="post" data-confirm="${T("readings.confirmDelete")}">${hidden(csrf)}<button class="danger">${T("common.delete")}</button></form>` : ""}</div>`
         }</td></tr>`;
       })
       .join("")}
@@ -354,7 +368,7 @@ export function readingsPage(
         : `<p class="empty">${T("dashboard.noReadings")}</p>`
     }
     ${readings
-      .filter((r) => !r.user_id && unnamedIds(r, users).length)
+      .filter((r) => canDelete && !r.user_id && unnamedIds(r, users).length)
       .map((r) => nameScaleUserDialog(r, unnamedIds(r, users), csrf, t, unit))
       .join("")}</section>`;
 }
@@ -464,6 +478,32 @@ function userFields(
       .filter((s) => members.has(s.id) && screens?.has(s.id))
       .map((s) => screenOrder(s, screens!.get(s.id)!, t))
       .join("")}`;
+}
+/** The signed-in account: its password and the profiles of its people. */
+export function accountPage(
+  account: { username: string; role: string },
+  people: Row[],
+  csrf: string,
+  language: Language = "en",
+  unit = "kg",
+): string {
+  const t = translator(language);
+  const T = (key: MessageKey) => e(t(key));
+  return `<section class="page-heading"><div><h1>${T("account.title")}</h1><p>${e(t("account.signedInAs", { name: account.username }))} · ${T(account.role === "admin" ? "account.role.admin" : "account.role.user")}</p></div></section>
+    <div class="firmware-grid"><section><h2>${T("account.changeUsername")}</h2><form action="/account" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="username">
+      <label>${T("auth.username")}<input name="username" value="${e(account.username)}" maxlength="64" required autocomplete="username"></label>
+      <button>${T("account.changeUsername")}</button></form></section>
+    <section><h2>${T("account.changePassword")}</h2><form action="/account" method="post">${hidden(csrf)}
+      <label>${T("account.currentPassword")}<input name="current" type="password" required autocomplete="current-password"></label>
+      <label>${T("account.newPassword")}<input name="new" type="password" minlength="8" required autocomplete="new-password"></label>
+      <label>${T("account.confirmPassword")}<input name="confirm" type="password" minlength="8" required autocomplete="new-password"></label>
+      <button>${T("account.changePassword")}</button></form></section>
+    <section><h2>${T("account.people")}</h2>${
+      people.length
+        ? `<p class="hint">${T("account.profileHint")}</p><ul>${people.map((u) => `<li>${e(u.name)} <button type="button" class="secondary" data-open-dialog="edit-user-${e(u.id)}">${T("common.edit")}</button></li>`).join("")}</ul>`
+        : `<p class="empty">${T("account.noPeople")}</p>`
+    }</section></div>
+    ${people.map((u) => `<dialog id="edit-user-${e(u.id)}"><button type="button" class="dialog-close" data-close-dialog>×</button><h2>${e(t("users.edit", { name: String(u.name ?? "") }))}</h2><form action="/users/${e(u.id)}" method="post">${hidden(csrf)}<input type="hidden" name="purpose" value="profile">${userFields(u, [], new Set(), t, unit)}<div class="dialog-actions"><button>${T("users.save")}</button></div></form></dialog>`).join("")}`;
 }
 export function usersPage(
   users: Row[],

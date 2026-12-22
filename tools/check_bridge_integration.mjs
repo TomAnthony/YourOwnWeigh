@@ -48,8 +48,13 @@ if (setup.status === 303) {
   csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(html)?.[1];
   assert.ok(csrf);
   assert.equal(
-    (await request("/login", { password: "integration-test-only" }, true))
-      .status,
+    (
+      await request(
+        "/login",
+        { username: "admin", password: "integration-test-only" },
+        true,
+      )
+    ).status,
     303,
   );
 } else {
@@ -73,7 +78,11 @@ if (setup.status === 303) {
     (
       await request(
         "/setup",
-        { password: "integration-test-only", confirm: "integration-test-only" },
+        {
+          username: "admin",
+          password: "integration-test-only",
+          confirm: "integration-test-only",
+        },
         true,
       )
     ).status,

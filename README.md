@@ -71,7 +71,7 @@ npm run setup:cloudflare -- --name YOUR-SHORT-WORKER-NAME --deploy
 
 _Choose a short Worker name_: the complete hostname must fit your scale's character limit below.
 
-3. Open the HTTPS URL printed by Wrangler. Enter the bootstrap token, then set an admin password. The Sync API (for reading data out of YOW) uses it too, by default (you can override).
+3. Open the HTTPS URL printed by Wrangler. Enter the bootstrap token, then pick a username and password for the first administrator. The Sync API (for reading data out of YOW) accepts account logins too, and a shared household login (`reader`) by default (you can override). Administrators add more accounts under Admin (which also holds display, backup and Sync API settings); a user account only sees and edits the people linked to it.
 4. Install and start the Python bridge:
 
    ```sh
@@ -99,7 +99,7 @@ At this point you now have your server running, with your device imported, and y
 
 ## Running Locally with Caddy
 
-You can run the whole server locally, but you will need your server to stay using the same internal network IP and to stay up. You can run locally just for getting up and running, and later import the database (via the Settings panel in the app) into another instance.
+You can run the whole server locally, but you will need your server to stay using the same internal network IP and to stay up. You can run locally just for getting up and running, and later import the database (via the Admin page in the app) into another instance.
 
 The firmware only supports connecting to ports 80 or 443, which a normal user cannot listen on, so install [Caddy](https://caddyserver.com/docs/install) which handles this for you.
 

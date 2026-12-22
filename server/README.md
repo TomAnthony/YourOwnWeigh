@@ -1,6 +1,6 @@
 # Web App And Scale Server
 
-One TypeScript application runs on Node/SQLite or Cloudflare/D1. It serves Dashboard, Readings, Scales, Users, Sync and Settings; the device HTTP protocol; the generic readings API; and the bridge broker. Bluetooth and patching stay in Python.
+One TypeScript application runs on Node/SQLite or Cloudflare/D1. It serves Dashboard, Readings, Scales, Users, Sync, Account and Admin; the device HTTP protocol; the generic readings API; and the bridge broker. Bluetooth and patching stay in Python.
 
 ## Local Quick Start
 
@@ -10,7 +10,7 @@ Node 24+ and `npm ci` are required. From the repository root:
 npm run setup:local -- --scale-host YOUR_MAC_LAN_IP
 ```
 
-The dashboard is `http://127.0.0.1:8080`. Setup creates a token under `local/data/bootstrap-token.txt` and prints it until the admin password exists. Enter it in the browser, then choose an eight-character-or-longer password. A separate Sync password is optional.
+The dashboard is `http://127.0.0.1:8080`. Setup creates a token under `local/data/bootstrap-token.txt` and prints it until the first administrator exists. Enter it in the browser, then choose a username and an eight-character-or-longer password. A separate Sync password is optional.
 
 For scale traffic, install [Caddy](https://caddyserver.com/docs/install) and run the generated Caddyfile using the command setup prints. Only the Caddy process needs access to ports 80/443; Node and Python must not run as root. Stop foreground processes with Ctrl-C. The generated proxy sends only scale traffic to the separate listener, whose route allowlist excludes admin, bootstrap, Sync and bridge paths. No firewall or router changes are made by setup.
 
@@ -109,16 +109,16 @@ history. Unknown raw types remain accessible through the API.
 
 ## Data And Backups
 
-Use Settings → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
+Use Admin → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
 
 Import uploads to bounded temporary staging (10 MiB / 25,000 rows), shows counts, then commits one SQLite transaction or D1 batch. Merge adds missing data, deduplicates readings and keeps existing user edits. Replace is explicit. Current passwords remain unless Restore Access Settings is selected; restoring them signs out sessions and revokes the bridge. Invalid rows or final-batch failures roll back. Staging expires after 15 minutes.
 
 Backup import validates device models against the shared model registry, including WS-50 (`WBS02`). Earlier `WS50` device exports, backups and database records are normalised to `WBS02`. Merge and Replace retain linked readings and raw metrics; unknown model identifiers are rejected.
 
-The Sync API uses HTTP Basic `reader:password`, sharing the admin password by default. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Unknown users and errors return JSON. Readings API access covers all household users; the requested user is a filter, not an authorization boundary.
+The Sync API uses HTTP Basic. An account logs in with its own username and password and only reaches the people linked to it (administrators reach everyone). The legacy name `reader` keeps household-wide access with the Sync API password, or with an administrator's password while the Sync API is shared. It accepts a numeric user ID or unique three-letter name. See Sync in the app and [Apple Health](../connectors/Apple%20Health/README.md). Unknown users, people outside the account's scope and errors return JSON.
 
 A [reading webhook](../contracts/webhooks/v1/README.md) can notify one URL that a
-new reading arrived and for which user, set under Settings → Reading Webhook. The
+new reading arrived and for which user, set on the Admin page under Sync API Password. The
 notification carries no measurement values; a receiver fetches them from the
 Readings API. Delivery runs after the upload is committed and never changes the
 reply to the scale.

@@ -65,7 +65,7 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
     assert.equal(dashboard.status, 200);
     csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(await dashboard.text())![1];
     assert.match(
-      await (await request("/settings")).text(),
+      await (await request("/admin")).text(),
       /Sync API Password/,
     );
     assert.equal(
@@ -153,7 +153,7 @@ test("one TypeScript app serves dashboard, readings API and scale sync with SQLi
     );
     assert.match(await (await request("/users")).text(), /Sam/);
     assert.match(
-      await (await request("/settings")).text(),
+      await (await request("/admin")).text(),
       /Sync API Password/,
     );
 
@@ -953,6 +953,7 @@ test("portable PBKDF2 hash logs in and admin rotation invalidates other sessions
         headers: { Cookie: cookie },
         body: new URLSearchParams({
           _csrf: csrf,
+          username: "admin",
           password: "admin-password-123",
         }),
       }),
@@ -965,7 +966,7 @@ test("portable PBKDF2 hash logs in and admin rotation invalidates other sessions
     const first = await login(),
       second = await login();
     const page = await handleApp(
-      new Request("https://local.test/settings", {
+      new Request("https://local.test/admin", {
         headers: { Cookie: first.cookie },
       }),
       env,
@@ -988,9 +989,16 @@ test("portable PBKDF2 hash logs in and admin rotation invalidates other sessions
     assert.equal(changed.status, 303);
     const rotated = await store
       .asD1()
-      .prepare("SELECT value FROM settings WHERE key='admin_password'")
+      .prepare("SELECT password_hash AS value FROM accounts WHERE username='admin'")
       .first<{ value: string }>();
     assert.match(rotated?.value ?? "", /^pbkdf2_sha256\$100000\$/);
+    assert.equal(
+      await store
+        .asD1()
+        .prepare("SELECT 1 AS found FROM settings WHERE key='admin_password'")
+        .first(),
+      null,
+    );
     assert.equal(
       (
         await handleApp(

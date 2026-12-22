@@ -97,6 +97,9 @@ h2 {
 h3 {
   font-size: 1.05rem;
 }
+form + h3 {
+  margin-top: 1.75rem;
+}
 p {
   margin: 0.45rem 0 1rem;
 }
@@ -201,8 +204,9 @@ th {
 tr:hover td {
   background: #f7fbfa;
 }
-/* The Users rows are as tall as their Edit button; centre the cell text. */
-.users-table td {
+/* The Users and Accounts rows are as tall as their Edit button; centre the cell text. */
+.users-table td,
+.accounts-table td {
   vertical-align: middle;
 }
 .wide {

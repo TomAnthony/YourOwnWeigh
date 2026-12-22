@@ -32,10 +32,15 @@ let html = await (await request("/login")).text();
 csrf = /name="_csrf" value="([a-f0-9]+)"/.exec(html)?.[1];
 assert.ok(csrf);
 assert.equal(
-  (await request("/login", { password: "integration-test-only" })).status,
+  (
+    await request("/login", {
+      username: "admin",
+      password: "integration-test-only",
+    })
+  ).status,
   303,
 );
-html = await (await request("/settings")).text();
+html = await (await request("/admin")).text();
 csrf = /name="csrf-token" content="([a-f0-9]+)"/.exec(html)?.[1];
 assert.ok(csrf);
 const response = await request("/api/backup/export");
