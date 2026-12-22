@@ -6,11 +6,12 @@ numeric ID or an unambiguous three-letter name.
 
 Accounts can sign in with their own username and password too. An
 administrator reaches every person; any other account only the people linked to
-it. `GET /api/users` then lists only those people, and asking for anyone else
-returns `404` like an unknown user. An administrator who narrowed their view
-reaches only the people they chose. Accounts that sign in only through OpenID
-Connect have no password: they create a Sync API token on their Account page and
-use it as the password.
+it. `GET /api/users` then lists only those people, `GET /api/scales` only the
+scales those people are assigned to, and asking for anyone else returns `404`
+like an unknown user. An administrator who narrowed their view reaches only the
+people they chose. Accounts that sign in only through OpenID Connect have no
+password: they create a Sync API token on their Account page and use it as the
+password.
 
 To learn about new readings without polling, set a
 [reading webhook](../../webhooks/v1/README.md).
@@ -22,6 +23,15 @@ curl --user reader 'https://YOUR_SERVER/api/users/ALX/readings?since=2026-01-01&
 `GET /api/users` lists the active users as `users`, each with `id`, `name` and
 `short_name`, so a client can discover whom to ask about. It contains no
 measurements or profile details.
+
+`GET /api/scales` lists the scales as `scales`, each with `id`, `name`, `model`,
+`firmware_version`, `battery_pct` and `last_sync_at`. `firmware_version` is the
+last confirmed firmware version (an integer), or `null` if unknown. `battery_pct`
+is the last level the scale reported (0–100), or `null` if it never reported one.
+`last_sync_at` is when the scale last connected (ISO 8601, UTC), or `null` before
+its first connection.
+`name` is the current name, which readings show as `scale`. Names need not be
+unique; use `id` to tell scales apart.
 
 `GET /api/users/USER/readings` returns every stored measurement group for that
 user, newest first. A weigh-in can produce several groups with the same time:
@@ -83,6 +93,4 @@ parse them as locale-specific text. For example, `"73.250"` becomes `73.25` and
 using the unchanged raw integer `value` and exponent `unit`. Missing weight
 remains `null`, and missing named metrics are omitted rather than returned as zero.
 
-All endpoints use the same household credential. They do not provide separate
-per-user authorization. No device secrets or session credentials appear in these
-responses. Source metric IDs follow the [Withings API](https://developerbeta.withings.com/api-reference/).
+No device secrets or session credentials appear in these responses. Source metric IDs follow the [Withings API](https://developerbeta.withings.com/api-reference/).
