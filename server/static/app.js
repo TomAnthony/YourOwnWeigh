@@ -153,6 +153,28 @@ document.querySelectorAll("[data-toggle]").forEach((toggle) => {
   refresh();
 });
 
+// Safari shows today's date in an empty date field, but the arrow keys only fill
+// the part they change and the form then fails as "Invalid value". Start from
+// the date on display instead, so every part is set. Other browsers show
+// placeholders there and need no help.
+if (navigator.vendor.startsWith("Apple"))
+  document.addEventListener("keydown", (event) => {
+    const input = event.target;
+    if (
+      !["ArrowUp", "ArrowDown"].includes(event.key) ||
+      !(input instanceof HTMLInputElement) ||
+      input.type !== "date" ||
+      input.readOnly ||
+      input.value ||
+      input.validity.badInput
+    )
+      return;
+    const now = new Date();
+    input.value = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map((part) => String(part).padStart(2, "0"))
+      .join("-");
+  });
+
 // Metric pickers remain ordinary GET forms when JavaScript is unavailable.
 document.addEventListener("change", (event) => {
   if (
