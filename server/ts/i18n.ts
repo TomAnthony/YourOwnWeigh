@@ -724,7 +724,7 @@ const en = {
     "Backup confirmation does not match this preview",
   "msg.backupUnknownSection": "Backup contains an unknown section",
   "msg.backupTooLarge": "Backup exceeds 10 MiB",
-  "msg.backupTooManyRows": "Backup exceeds 25,000 household rows",
+  "msg.backupTooManyRows": "Backup exceeds 50,000 household rows",
   "msg.backupNoAdmin": "Backup has no admin account to restore",
   "msg.backupExpired": "Backup preview expired; upload it again",
   "msg.invalidAccessSettings": "Invalid access settings",
@@ -1672,7 +1672,7 @@ const de: Record<MessageKey, string> = {
   "msg.backupUnknownSection":
     "Die Sicherung enthält einen unbekannten Abschnitt",
   "msg.backupTooLarge": "Die Sicherung ist größer als 10 MiB",
-  "msg.backupTooManyRows": "Die Sicherung hat mehr als 25.000 Haushaltszeilen",
+  "msg.backupTooManyRows": "Die Sicherung hat mehr als 50.000 Haushaltszeilen",
   "msg.backupNoAdmin":
     "Die Sicherung enthält kein Admin-Konto zum Wiederherstellen",
   "msg.backupExpired":

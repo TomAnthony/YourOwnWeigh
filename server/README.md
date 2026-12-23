@@ -130,7 +130,7 @@ Optional: sign in through a provider such as Pocket ID, Authentik or Keycloak.
 
 Use Admin → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
 
-Import uploads to bounded temporary staging (10 MiB / 25,000 rows), shows counts, then commits one SQLite transaction or D1 batch. Merge adds missing data, deduplicates readings and keeps existing user edits. Replace is explicit. Current passwords remain unless Restore Access Settings is selected; restoring them signs out sessions and revokes the bridge. Invalid rows or final-batch failures roll back. Staging expires after 15 minutes.
+Import uploads to bounded temporary staging (10 MiB / 50,000 rows), shows counts, then commits one SQLite transaction or D1 batch. Merge adds missing data, deduplicates readings and keeps existing user edits. Replace is explicit. Current passwords remain unless Restore Access Settings is selected; restoring them signs out sessions and revokes the bridge. Invalid rows or final-batch failures roll back. Staging expires after 15 minutes.
 
 Backup import validates device models against the shared model registry, including WS-50 (`WBS02`). Earlier `WS50` device exports, backups and database records are normalised to `WBS02`. Merge and Replace retain linked readings and raw metrics; unknown model identifiers are rejected.
 

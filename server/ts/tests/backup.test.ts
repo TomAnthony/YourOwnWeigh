@@ -655,3 +655,42 @@ test("a restore finds staged readings and scales through the ID index", async ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a backup of 50,000 rows can be staged and one more row is refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-backup-rows-")),
+    store = new LocalSqlite(join(dir, "household.db"));
+  try {
+    await seed(store);
+    const backup = await exportBackup(store.asD1());
+    const [reading] = backup.sections.readings;
+    const [receipt] = backup.sections.health_sync_receipts;
+    backup.sections.readings = Array.from({ length: 10000 }, (_, i) => ({
+      ...reading,
+      id: i + 1,
+      meastime: 1700000000 + i,
+      payload_hash: i.toString(16).padStart(64, "0"),
+    }));
+    const receipts = backup.sections.readings.flatMap((r) =>
+      ["weight_kg", "bmi", "fat_ratio_pct", "fat_free_mass_kg"].map(
+        (metric) => ({ ...receipt, reading_id: r.id, metric }),
+      ),
+    );
+    backup.sections.health_sync_receipts = [];
+    const others = Object.values(backup.sections).flat().length;
+    backup.sections.health_sync_receipts = receipts.slice(0, 50000 - others);
+    const staged = await stageBackup(
+      store.asD1(),
+      JSON.stringify(backup),
+      "admin",
+    );
+    assert.equal(staged.counts.readings, 10000);
+    backup.sections.health_sync_receipts = receipts.slice(0, 50001 - others);
+    await assert.rejects(
+      stageBackup(store.asD1(), JSON.stringify(backup), "admin"),
+      /Backup exceeds 50,000 household rows/,
+    );
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

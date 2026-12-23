@@ -70,7 +70,8 @@ const preferences = new Set([
 ]);
 const now = () => Math.floor(Date.now() / 1000);
 const MAX_BYTES = 10 * 1024 * 1024;
-const MAX_ROWS = 25000;
+// Room for about 10,000 readings, each with up to four Health receipts.
+const MAX_ROWS = 50000;
 export type Backup = {
   format: "YOW-backup-v1";
   schemaVersion: 1;
@@ -319,7 +320,7 @@ function parse(raw: string): Backup {
         throw new Error(`Invalid ${section} digest`);
     }
   }
-  if (count > MAX_ROWS) throw new Error("Backup exceeds 25,000 household rows");
+  if (count > MAX_ROWS) throw new Error("Backup exceeds 50,000 household rows");
   const ids = (table: string) =>
     new Set(b.sections[table].map((r) => Number(r.id)));
   const users = ids("users"),
