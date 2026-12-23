@@ -119,6 +119,8 @@ npm run setup:local -- --scale-host YOUR_MAC_LAN_IP
 
 Run the server 24/7 on a NAS, VPS or Pi behind your own reverse proxy, which terminates TLS for one subdomain and forwards to the container (plain HTTP, one port). See [`docker/`](docker/README.md) for the compose file and setup.
 
+The image is now `ghcr.io/yourownweigh/yourownweigh`. If you still use `ghcr.io/tomanthony/yourownweigh`, [switch the image name](docker/README.md#run); the old one no longer gets updates.
+
 ## FAQ
 
 **Q)** Will this brick my device?

@@ -35,9 +35,14 @@ docker compose up -d
 The container runs as the unprivileged `node` user (uid 1000), so the
 bind-mounted `data/` must be writable by that uid — hence the `chown` above
 (migrating an older root-owned `data/`? run the same chown once). The image
-(`ghcr.io/tomanthony/yourownweigh`) is built by the repo's CI; to run your own
+(`ghcr.io/yourownweigh/yourownweigh`) is built by the repo's CI; to run your own
 build instead, uncomment `build:` in the compose and start with
 `docker compose up -d --build`.
+
+**Moving from the old image:** the image used to be
+`ghcr.io/tomanthony/yourownweigh`, which no longer gets updates. Change the
+`image:` line in your compose file to `ghcr.io/yourownweigh/yourownweigh:latest`
+and run `docker compose pull && docker compose up -d`. Your `data/` stays as it is.
 
 Read the first-run bootstrap token with `docker logs yourownweigh`, open your
 dashboard URL and create the first administrator (username and password). To
