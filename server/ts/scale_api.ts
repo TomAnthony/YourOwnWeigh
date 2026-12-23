@@ -308,6 +308,8 @@ type RosterEntry = {
   userId: number | null;
   /** The person's stored screen choice for this scale, if any. */
   screens: unknown;
+  /** The person cannot choose screens here; a stored choice is ignored. */
+  screensLocked?: boolean;
   /** The person's stored body type, if any. */
   bodyType: unknown;
 };
@@ -360,6 +362,9 @@ async function rosterEntries(
         entry,
         userId: u.id,
         screens: u.membership_screens,
+        // Without body composition the scale gets only `2`. A stored choice
+        // must not add screens back; it applies again once they qualify.
+        screensLocked: !composition,
         bodyType: u.body_type,
       };
     });
@@ -452,9 +457,9 @@ export async function roster(
   const model = scaleModel(scale.model);
   const offer = model?.screens;
   return (await rosterEntries(env, scale, true)).map(
-    ({ entry, screens, bodyType }) => ({
+    ({ entry, screens, screensLocked, bodyType }) => ({
       ...entry,
-      ...(offer && screens !== null && screens !== undefined
+      ...(offer && !screensLocked && screens !== null && screens !== undefined
         ? { cs: shownScreens(entry.cs, screens, offer) }
         : {}),
       ...(model?.bodyTypes && isBodyType(bodyType)
@@ -465,7 +470,8 @@ export async function roster(
 }
 
 /** Per local user, the screens they can choose on this scale. Empty when the
- * model does not offer the choice or the scale has no roster to send yet. */
+ * model does not offer the choice or the scale has no roster to send yet;
+ * people whose screens are locked are left out. */
 export async function screenChoices(
   env: ScaleEnv,
   scale: ScaleRow,
@@ -484,10 +490,10 @@ export async function screenChoices(
   } catch {
     return choices;
   }
-  for (const { entry, userId, screens } of entries) {
+  for (const { entry, userId, screens, screensLocked } of entries) {
     const choice =
       userId === null ? null : screenChoice(entry.cs, screens, offer);
-    if (userId !== null && choice)
+    if (userId !== null && choice && !screensLocked)
       choices.set(userId, { base: entry.cs, offer, choice });
   }
   return choices;

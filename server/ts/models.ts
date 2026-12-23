@@ -41,6 +41,10 @@ export interface ScaleModel {
    * scale from the roster alone; set only for models where a changed list
    * was confirmed on hardware. Hidden screens are offered in this order. */
   screens: readonly number[] | null;
+  /** The scale measures body composition only when the list has a body fat,
+   * water, bone or muscle screen. The screen choice then warns about it; set
+   * only for models where this was confirmed on hardware. */
+  compositionNeedsScreen: boolean;
   /** The scale picks its body-fat calculation from each person's body type. */
   bodyTypes: boolean;
   /** Scale-wide setup settings (`imt`, `f`, `g`) for a scale with no
@@ -75,6 +79,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    compositionNeedsScreen: false,
     bodyTypes: false,
     scaleSettings: null,
   },
@@ -96,6 +101,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    compositionNeedsScreen: false,
     bodyTypes: false,
     scaleSettings: null,
   },
@@ -120,6 +126,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     // velocity, weight trend, fat, water, bone, muscle, weather, BMI, steps,
     // vascular age.
     screens: [3, 12, 6, 1, 14, 15, 16, 10, 2, 8, 18],
+    compositionNeedsScreen: false,
     bodyTypes: true,
     // The firmware takes imt, f and g in its session settings, and the scale
     // gets them when it is first set up.
@@ -142,7 +149,12 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     localRoster: true,
     classicRoster: false,
     rechargeable: false,
-    screens: null,
+    // The screens confirmed on a Body+: weight trend, fat, water, bone,
+    // muscle. Weather and steps are listed for when the server sends their
+    // data; the scale skips them until then. BMI is the fixed first screen,
+    // listed as in the WBS04 entry.
+    screens: [6, 1, 14, 15, 16, 10, 2, 8],
+    compositionNeedsScreen: true,
     bodyTypes: true,
     // Confirmed on a factory-reset Body+ (#82).
     scaleSettings: SETUP_DEFAULTS,
@@ -171,6 +183,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    compositionNeedsScreen: false,
     bodyTypes: true,
     // Same product as WBS05.
     scaleSettings: SETUP_DEFAULTS,
@@ -193,6 +206,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     classicRoster: false,
     rechargeable: false,
     screens: null,
+    compositionNeedsScreen: false,
     bodyTypes: false,
     scaleSettings: null,
   },
@@ -216,6 +230,7 @@ export const SCALE_MODELS: Record<string, ScaleModel> = {
     // The screens Withings sends a WS-50 in its roster: weight trend, fat,
     // weather, heart rate, CO2, umbrella, steps.
     screens: [6, 1, 10, 3, 4, 5, 8],
+    compositionNeedsScreen: false,
     bodyTypes: false,
     scaleSettings: null,
   },

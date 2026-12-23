@@ -14,6 +14,7 @@ import {
   shownScreens,
 } from "../screens.ts";
 import { translator } from "../i18n.ts";
+import { usersPage } from "../ui.ts";
 
 const SEED = [
   { id: 17, sn: "IMP", fn: "Imported", cs: "11,3,12,6,1", fm: 131 },
@@ -376,4 +377,101 @@ test("the screen choice survives backup and restore; older backups have none", a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Profiles a local roster sends no body-composition screens for.
+const WITHOUT_COMPOSITION = [
+  ["under 18", "age_years=17"],
+  ["over 99", "age_years=100"],
+  ["too short", "height_cm=89"],
+  ["too tall", "height_cm=250"],
+  ["too light", "reference_weight_kg=28"],
+  ["too heavy", "reference_weight_kg=271"],
+] as const;
+
+test("a local roster keeps the weight-only list for people without body composition, whatever they chose", async () => {
+  for (const [label, profile] of WITHOUT_COMPOSITION) {
+    const { dir, db, scale, stored } = await household("WBS05");
+    const cs = async () =>
+      ((await roster({ DB: db }, await scale())) as any[]).map((u) => u.cs);
+    try {
+      await db.prepare("UPDATE scale_users SET screens='16,1'").run();
+      assert.deepEqual(await cs(), ["2,16,1"], label);
+
+      await db.prepare(`UPDATE users SET ${profile}`).run();
+      assert.deepEqual(await cs(), ["2"], label);
+
+      // The choice is kept and applies again once the profile qualifies.
+      assert.equal(await stored(), "16,1", label);
+      await db
+        .prepare(
+          "UPDATE users SET age_years=40,height_cm=170,reference_weight_kg=60",
+        )
+        .run();
+      assert.deepEqual(await cs(), ["2,16,1"], label);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a local roster offers no screen choice to people without body composition", async () => {
+  for (const [label, profile] of WITHOUT_COMPOSITION) {
+    const { dir, db, scale } = await household("WBS05");
+    const choosers = async () => [
+      ...(await screenChoices({ DB: db }, await scale())).keys(),
+    ];
+    try {
+      assert.deepEqual(await choosers(), [17], label);
+      await db.prepare(`UPDATE users SET ${profile}`).run();
+      assert.deepEqual(await choosers(), [], label);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+// The Users page with one person's screen choice on one scale.
+const screenEditorPage = (model: string, language: "en" | "de", fixed = 2) =>
+  usersPage(
+    [{ id: 17, name: "Imported", short_name: "IMP", active: 1 }],
+    [{ id: 1, label: "Bathroom", model }],
+    new Map([[17, new Set([1])]]),
+    "csrf",
+    undefined,
+    undefined,
+    undefined,
+    language,
+    new Map([[17, new Map([[1, { fixed, shown: [1], hidden: [6] }]])]]),
+  );
+
+test("the screen choice warns about losing body composition only on models that need a screen for it", () => {
+  const english = /Keep at least one of Body Fat, Body Water, Bone Mass or Muscle Mass\./;
+  const german =
+    /Lass mindestens einen dieser Bildschirme an: Körperfett, Körperwasser, Knochenmasse oder Muskelmasse\./;
+  assert.match(screenEditorPage("WBS05", "en"), english);
+  assert.match(screenEditorPage("WBS05", "de"), german);
+  // Same editor, no warning.
+  assert.match(screenEditorPage("WBS04", "en"), /Screens On Bathroom/);
+  assert.doesNotMatch(screenEditorPage("WBS04", "en"), english);
+  assert.doesNotMatch(screenEditorPage("WBS04", "de"), german);
+});
+
+test("the fixed first screen is labeled after the list, not the model", () => {
+  assert.match(
+    screenEditorPage("WBS04", "en", 2),
+    /disabled> Weight \+ BMI<\/label>/,
+  );
+  assert.match(
+    screenEditorPage("WBS04", "de", 2),
+    /disabled> Gewicht \+ BMI<\/label>/,
+  );
+  assert.match(
+    screenEditorPage("WBS04", "en", 11),
+    /disabled> Weight<\/label>/,
+  );
+  assert.match(
+    screenEditorPage("WBS04", "de", 11),
+    /disabled> Gewicht<\/label>/,
+  );
 });
