@@ -130,7 +130,7 @@ Optional: sign in through a provider such as Pocket ID, Authentik or Keycloak.
 
 Use Admin → Export Database. The versioned JSON includes household users, devices and secrets, readings/raw values, memberships, settings, display baselines, audit rows and Apple Health receipts. Authentication sessions and bridge credentials are excluded. Treat exports as private.
 
-Import uploads to bounded temporary staging (10 MiB / 25,000 rows), shows counts, then commits one SQLite transaction or D1 batch. Merge adds missing data, deduplicates readings and keeps existing user edits. Replace is explicit. Current passwords remain unless Restore Access Settings is selected; restoring them signs out sessions and revokes the bridge. Invalid rows or final-batch failures roll back. Staging expires after 15 minutes.
+Import uploads to bounded temporary staging (10 MiB / 50,000 rows), shows counts, then commits one SQLite transaction or D1 batch. Merge adds missing data, deduplicates readings and keeps existing user edits. Replace is explicit. Current passwords remain unless Restore Access Settings is selected; restoring them signs out sessions and revokes the bridge. Invalid rows or final-batch failures roll back. Staging expires after 15 minutes.
 
 Backup import validates device models against the shared model registry, including WS-50 (`WBS02`). Earlier `WS50` device exports, backups and database records are normalised to `WBS02`. Merge and Replace retain linked readings and raw metrics; unknown model identifiers are rejected.
 
@@ -143,10 +143,18 @@ Readings API. Delivery runs after the upload is committed and never changes the
 reply to the scale.
 
 Use [`/api/users/USER/readings`](../contracts/readings/v1/README.md) for all metrics
-and raw groups. `/weights` and the Apple Health Shortcut remain weight-only.
+and raw groups. `/weights` remains weight-only. The health-sync endpoints track
+weight, BMI, body fat and fat-free mass per reading and acknowledge each separately;
+`next` offers only the metrics requested with `metrics` (default: weight only). See
+the contract.
 Migration `0008_measurement_groups.sql` makes stored weight optional and preserves
 existing reading IDs and Health receipts. Local SQLite applies it automatically;
 apply pending D1 migrations before deploying the updated Worker.
+Migration `0017_health_sync_metrics.sql` adds a metric to Health receipts; existing
+receipts become weight receipts. A Withings history imported as already in Apple Health
+also gets its BMI and body composition receipts.
+Migration `0018_backup_staging_ids.sql` indexes staged backup rows by ID, so restoring
+a long history stays fast.
 Migration `0009_recognition_weight.sql` tracks the reference measurement time;
 existing assigned readings are picked up when the scale next requests its roster.
 

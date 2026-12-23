@@ -1,6 +1,6 @@
 # YourOwnWeigh Sync — Apple Health
 
-Import one selected user's weight readings into that person's Apple Health account. The server and Python setup bridge remain independent of Apple Health; other clients can use the same readings API.
+Import one selected user's weight, BMI, body fat % and lean body mass readings into that person's Apple Health account. The server and Python setup bridge remain independent of Apple Health; other clients can use the same readings API.
 
 ## Install And Configure
 
@@ -8,7 +8,7 @@ Import one selected user's weight readings into that person's Apple Health accou
 
 1. Open [YourOwnWeigh Sync.shortcut](YourOwnWeigh%20Sync.shortcut) and add it to Shortcuts.
 2. Edit the first three Text actions: the full server URL **including `https://`** (no trailing slash), the **Sync API password** from Admin, and a numeric user ID or unique three-letter display name. By default this is an administrator's password; use the separate Sync password if you set one. Never use the device secret.
-3. Run it **on the iPhone** and grant permission to reach the server and write Weight samples to Health. The Health action should show Type **Weight**, a **Weight kg** variable and a **Date** variable. The Mac is useful for editing and syncing the Shortcut, not for running the Health import.
+3. Run it **on the iPhone** and grant permission to reach the server and write Weight, Body Mass Index, Body Fat Percentage and Lean Body Mass samples to Health. Each Health action should show its type, a value variable and a **Date** variable. The Mac is useful for editing and syncing the Shortcut, not for running the Health import.
 4. Check a reading's value and date in Health. Tap the Shortcut whenever you want to sync manually.
 
 Do not share your configured copy: its password is saved in the Shortcut and syncs through your Apple Account. The supplied distributable contains placeholders only.
@@ -21,9 +21,9 @@ Apple documents [Shortcuts iCloud sync](https://support.apple.com/guide/shortcut
 
 ## Import Behavior
 
-The fixed starting date is **2026-01-01**. Each run fetches up to 100 unacknowledged readings, oldest first, writes kilograms with the reading's date, and acknowledges after the Health action succeeds. Run again for larger backlogs. No new reading means a quiet exit. Progress belongs to the selected user on the server; avoid concurrent runs for that user.
+The fixed starting date is **2026-01-01**. Each run fetches up to 100 unacknowledged readings, oldest first, writes each value the reading has (weight and lean body mass in kilograms, BMI, body fat in percent) with the reading's date, and acknowledges that value after its Health action succeeds. The Shortcut asks the server for all four metrics and the server tracks each value separately, so a reading that was already imported comes back for the values still missing. A reading with none of these values shows "Nothing to import" and is not acknowledged. Run again for larger backlogs. No new reading means a quiet exit. Progress belongs to the selected user on the server; avoid concurrent runs for that user.
 
-Readings imported from a Withings data export count as acknowledged, because the Withings app has usually written them to Health already. To offer them to the Shortcut instead, tick **Also send to Apple Health** in the import preview.
+Readings imported from a Withings data export count as acknowledged for all four values, because the Withings app has usually written them to Health already. To offer them to the Shortcut instead, tick **Also send to Apple Health** in the import preview.
 
 If a network failure occurs after Health saves a sample but before acknowledgment, retrying may duplicate it. If you see a duplicate, delete it in Health; acknowledged readings cannot be sent again from the web app yet. There is no cross-service atomic transaction or automatic Health deduplication.
 

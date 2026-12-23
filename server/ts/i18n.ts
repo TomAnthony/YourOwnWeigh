@@ -21,6 +21,7 @@ const en = {
   "metric.picker": "Measurement",
   "metric.show": "Show",
   "metric.weight_kg": "Weight",
+  "metric.bmi": "BMI",
   "metric.fat_mass_kg": "Fat Mass",
   "metric.fat_ratio_pct": "Body Fat",
   "metric.fat_free_mass_kg": "Fat-Free Mass",
@@ -726,7 +727,7 @@ const en = {
     "Backup confirmation does not match this preview",
   "msg.backupUnknownSection": "Backup contains an unknown section",
   "msg.backupTooLarge": "Backup exceeds 10 MiB",
-  "msg.backupTooManyRows": "Backup exceeds 25,000 household rows",
+  "msg.backupTooManyRows": "Backup exceeds 50,000 household rows",
   "msg.backupNoAdmin": "Backup has no admin account to restore",
   "msg.backupExpired": "Backup preview expired; upload it again",
   "msg.invalidAccessSettings": "Invalid access settings",
@@ -944,6 +945,7 @@ const de: Record<MessageKey, string> = {
   "metric.picker": "Messwert",
   "metric.show": "Anzeigen",
   "metric.weight_kg": "Gewicht",
+  "metric.bmi": "BMI",
   "metric.fat_mass_kg": "Fettmasse",
   "metric.fat_ratio_pct": "Körperfett",
   "metric.fat_free_mass_kg": "Fettfreie Masse",
@@ -1676,7 +1678,7 @@ const de: Record<MessageKey, string> = {
   "msg.backupUnknownSection":
     "Die Sicherung enthält einen unbekannten Abschnitt",
   "msg.backupTooLarge": "Die Sicherung ist größer als 10 MiB",
-  "msg.backupTooManyRows": "Die Sicherung hat mehr als 25.000 Haushaltszeilen",
+  "msg.backupTooManyRows": "Die Sicherung hat mehr als 50.000 Haushaltszeilen",
   "msg.backupNoAdmin":
     "Die Sicherung enthält kein Admin-Konto zum Wiederherstellen",
   "msg.backupExpired":

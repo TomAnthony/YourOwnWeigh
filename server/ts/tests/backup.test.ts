@@ -36,7 +36,9 @@ async function seed(db: LocalSqlite, scaleId = 7, readingId = 11) {
     .bind(readingId, scaleId, hash)
     .run();
   await db
-    .prepare("INSERT INTO health_sync_receipts VALUES(101,?,1793000001)")
+    .prepare(
+      "INSERT INTO health_sync_receipts VALUES(101,?,'weight_kg',1793000001)",
+    )
     .bind(readingId)
     .run();
   await db
@@ -116,10 +118,10 @@ test("WBS02 backup merge remaps linked readings, preserves local edits/receipts,
     assert.deepEqual(
       {
         ...(await target
-          .prepare("SELECT user_id,reading_id FROM health_sync_receipts")
+          .prepare("SELECT user_id,reading_id,metric FROM health_sync_receipts")
           .first()),
       },
-      { user_id: 101, reading_id: 3 },
+      { user_id: 101, reading_id: 3, metric: "weight_kg" },
     );
     const oldBackup = structuredClone(backup);
     oldBackup.sections.scales[0].model = "WS50";
@@ -518,6 +520,175 @@ test("scale battery level survives backup, is validated, and older backups defau
         legacy ? null : 64,
       );
     }
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("health sync receipts keep their metric, older backups default to weight and merge dedupes per metric", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-receipt-backup-"));
+  const source = new LocalSqlite(join(dir, "source.db"));
+  const target = new LocalSqlite(join(dir, "target.db"));
+  const restore = async (
+    db: LocalSqlite,
+    backup: unknown,
+    mode: "merge" | "replace",
+  ) => {
+    const stage = await stageBackup(db.asD1(), JSON.stringify(backup), "admin");
+    await commitBackup(db.asD1(), stage.id, stage.digest, "admin", mode, false);
+  };
+  const receipts = async (db: LocalSqlite) =>
+    (
+      await db
+        .prepare(
+          "SELECT metric,synced_at FROM health_sync_receipts ORDER BY metric",
+        )
+        .all<any>()
+    ).results.map((r) => ({ ...r }));
+  try {
+    await seed(source);
+    await source
+      .prepare(
+        "INSERT INTO health_sync_receipts VALUES(101,11,'fat_ratio_pct',1793000002)",
+      )
+      .run();
+    const backup = await exportBackup(source.asD1());
+    assert.deepEqual(
+      backup.sections.health_sync_receipts.map((r: any) => r.metric).sort(),
+      ["fat_ratio_pct", "weight_kg"],
+    );
+    await restore(target, backup, "replace");
+    assert.deepEqual(await receipts(target), [
+      { metric: "fat_ratio_pct", synced_at: 1793000002 },
+      { metric: "weight_kg", synced_at: 1793000001 },
+    ]);
+    // Merging the same backup again adds nothing; a new metric is added.
+    await restore(target, backup, "merge");
+    assert.equal((await receipts(target)).length, 2);
+    const more = structuredClone(backup);
+    more.sections.health_sync_receipts.push({
+      ...more.sections.health_sync_receipts[0],
+      metric: "fat_free_mass_kg",
+      synced_at: 1793000003,
+    });
+    more.sections.health_sync_receipts.push({
+      ...more.sections.health_sync_receipts[0],
+      metric: "bmi",
+      synced_at: 1793000004,
+    });
+    await restore(target, more, "merge");
+    assert.deepEqual(
+      (await receipts(target)).map((r: any) => r.metric),
+      ["bmi", "fat_free_mass_kg", "fat_ratio_pct", "weight_kg"],
+    );
+    // A backup from before per-metric receipts covered weight only.
+    const legacy = structuredClone(backup);
+    legacy.sections.health_sync_receipts = [
+      { user_id: 101, reading_id: 11, synced_at: 1793000001 },
+    ];
+    await restore(target, legacy, "replace");
+    assert.deepEqual(await receipts(target), [
+      { metric: "weight_kg", synced_at: 1793000001 },
+    ]);
+    const invalid = structuredClone(backup);
+    invalid.sections.health_sync_receipts[0].metric = "muscle_mass_kg";
+    await assert.rejects(
+      stageBackup(target.asD1(), JSON.stringify(invalid), "admin"),
+      /Invalid health_sync_receipts metric/,
+    );
+  } finally {
+    source.close();
+    target.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a restore finds staged readings and scales through the ID index", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-backup-index-")),
+    store = new LocalSqlite(join(dir, "household.db"));
+  try {
+    await seed(store);
+    const db = store.asD1();
+    const staged = await stageBackup(
+      db,
+      JSON.stringify(await exportBackup(db)),
+      "admin",
+    );
+    // Record the restore's own statements, to ask SQLite how it runs them.
+    const statements: string[] = [];
+    const recording = new Proxy(db, {
+      get(target, key) {
+        if (key === "prepare")
+          return (sql: string) => {
+            statements.push(sql);
+            return target.prepare(sql);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await commitBackup(
+      recording,
+      staged.id,
+      staged.digest,
+      "admin",
+      "replace",
+      false,
+    );
+    const plan = async (table: string) => {
+      const sql = statements.find((s) => s.startsWith(`INSERT INTO ${table}(`));
+      assert.ok(sql);
+      const { results } = await db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .bind(staged.id)
+        .all<{ detail: string }>();
+      return results
+        .map((r) => r.detail)
+        .filter((detail) => /^(SEARCH|SCAN) x\b/.test(detail));
+    };
+    const byId =
+      "SEARCH x USING INDEX backup_staging_ids (import_id=? AND section=? AND <expr>=?)";
+    assert.deepEqual(await plan("readings"), [byId]);
+    assert.deepEqual(await plan("health_sync_receipts"), [byId]);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a backup of 50,000 rows can be staged and one more row is refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-backup-rows-")),
+    store = new LocalSqlite(join(dir, "household.db"));
+  try {
+    await seed(store);
+    const backup = await exportBackup(store.asD1());
+    const [reading] = backup.sections.readings;
+    const [receipt] = backup.sections.health_sync_receipts;
+    backup.sections.readings = Array.from({ length: 10000 }, (_, i) => ({
+      ...reading,
+      id: i + 1,
+      meastime: 1700000000 + i,
+      payload_hash: i.toString(16).padStart(64, "0"),
+    }));
+    const receipts = backup.sections.readings.flatMap((r) =>
+      ["weight_kg", "bmi", "fat_ratio_pct", "fat_free_mass_kg"].map(
+        (metric) => ({ ...receipt, reading_id: r.id, metric }),
+      ),
+    );
+    backup.sections.health_sync_receipts = [];
+    const others = Object.values(backup.sections).flat().length;
+    backup.sections.health_sync_receipts = receipts.slice(0, 50000 - others);
+    const staged = await stageBackup(
+      store.asD1(),
+      JSON.stringify(backup),
+      "admin",
+    );
+    assert.equal(staged.counts.readings, 10000);
+    backup.sections.health_sync_receipts = receipts.slice(0, 50001 - others);
+    await assert.rejects(
+      stageBackup(store.asD1(), JSON.stringify(backup), "admin"),
+      /Backup exceeds 50,000 household rows/,
+    );
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });

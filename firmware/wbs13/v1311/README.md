@@ -579,8 +579,8 @@ Current YOW integration status:
    application replay with fresh nonces and session tokens.
 5. Measurement persistence accepts metric-only groups and preserves `algo`,
    `position` and unknown fields. The general [readings API](../../../contracts/readings/v1/README.md)
-   exposes these groups, while the existing weight API and Apple Health queue
-   filter out groups without weight. Metric selectors show only observed types.
+   exposes these groups, while the weight API filters out groups without weight.
+   The Apple Health queue offers weight first and then, for clients that request them, body composition. Metric selectors show only observed types.
 6. Hardware validation covers OTA, setup completion, unset-settings readback,
    unassigned HTTP weight upload and recognised body-composition/heart-rate
    upload to the capture listener. Direct HTTPS sync to the YOW Cloudflare Worker

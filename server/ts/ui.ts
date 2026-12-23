@@ -1,6 +1,12 @@
 /** Small server-rendered views shared by the Worker and local Node entrypoint. */
 import { scaleModel } from "./models.ts";
-import { METRICS, hasValue, storedMeasures, type Metric } from "./metrics.ts";
+import {
+  METRICS,
+  hasValue,
+  healthSyncValues,
+  storedMeasures,
+  type Metric,
+} from "./metrics.ts";
 import { readingCandidateIds } from "./recognition.ts";
 import { screenName, type ScreenChoice } from "./screens.ts";
 import { cmToFeet, kgToPounds, kgToStone } from "./units.ts";
@@ -251,14 +257,27 @@ function readingTime(row: Row, language: Language = "en"): string {
   const trusted = row.time_quality === "trusted";
   return `${timeLabel(trusted ? row.meastime : row.first_received_at, language)}${trusted ? "" : `<span class="hint">${e(translator(language)("reading.receivedTime"))}</span>`}`;
 }
+/** One line per health-sync metric the reading holds (weight, BMI, body fat,
+ * fat-free mass), each acknowledged with its time or not acknowledged. */
 function healthSyncStatus(row: Row, language: Language = "en"): string {
   const t = translator(language);
   if (!row.user_id || row.weight_value == null)
     return '<span class="muted">—</span>';
-  const acknowledgedAt = Number(row.health_sync_acknowledged_at);
-  if (!Number.isFinite(acknowledgedAt) || acknowledgedAt <= 0)
-    return `<span class="muted">${e(t("health.notAcknowledged"))}</span>`;
-  return `<span class="badge">${e(t("health.acknowledged"))}</span><time class="hint" datetime="${new Date(acknowledgedAt * 1000).toISOString()}">${timeLabel(acknowledgedAt, language)}</time>`;
+  let receipts: Record<string, unknown> = {};
+  try {
+    receipts = JSON.parse(row.health_sync_receipts ?? "{}") ?? {};
+  } catch {
+    /* Treat unreadable receipts as none. */
+  }
+  return Object.keys(healthSyncValues(row, row.user_height_cm))
+    .map((key) => {
+      const label = e(t(`metric.${key}` as MessageKey));
+      const acknowledgedAt = Number(receipts[key]);
+      return Number.isFinite(acknowledgedAt) && acknowledgedAt > 0
+        ? `<div>${label}: <span class="badge">${e(t("health.acknowledged"))}</span><time class="hint" datetime="${new Date(acknowledgedAt * 1000).toISOString()}">${timeLabel(acknowledgedAt, language)}</time></div>`
+        : `<div>${label}: <span class="muted">${e(t("health.notAcknowledged"))}</span></div>`;
+    })
+    .join("");
 }
 /** Translated attribution status; unknown values are shown as stored. */
 function attributionLabel(value: unknown, t: Translate): string {

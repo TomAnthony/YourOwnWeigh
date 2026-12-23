@@ -312,6 +312,9 @@ test("a reviewed import adds the history once and counts it as synced", async ()
       0,
     );
 
+    // Without a height there is no BMI yet; it still counts as synced, so a
+    // height set later does not make the history pending.
+    await h.db.prepare("UPDATE users SET height_cm=0 WHERE id=1").run();
     const done = await admin.post(
       "/users/1/import/confirm",
       { import_id: importId(html)! },
@@ -349,13 +352,21 @@ test("a reviewed import adds the history once and counts it as synced", async ()
         },
       ],
     );
-    assert.equal(
-      (
-        await h.db
-          .prepare("SELECT COUNT(*) AS n FROM health_sync_receipts")
-          .first<{ n: number }>()
-      )?.n,
-      2,
+    const receipts = await h.db
+      .prepare(
+        "SELECT r.weight_value,h.metric FROM health_sync_receipts h JOIN readings r ON r.id=h.reading_id ORDER BY r.meastime,h.metric",
+      )
+      .all();
+    assert.deepEqual(
+      receipts.results.map((r) => [r.weight_value, r.metric]),
+      [
+        [81, "bmi"],
+        [81, "weight_kg"],
+        [801, "bmi"],
+        [801, "fat_free_mass_kg"],
+        [801, "fat_ratio_pct"],
+        [801, "weight_kg"],
+      ],
     );
     assert.equal(
       (
@@ -439,7 +450,7 @@ test("Apple Health users choose whether the history is sent", async () => {
       .run();
     await h.db
       .prepare(
-        "INSERT INTO health_sync_receipts(user_id,reading_id,synced_at) VALUES(1,9,1)",
+        "INSERT INTO health_sync_receipts(user_id,reading_id,metric,synced_at) VALUES(1,9,'weight_kg',1)",
       )
       .run();
     const admin = await signIn(h.env);
