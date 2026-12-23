@@ -2533,7 +2533,7 @@ export async function handleApp(
     if (!isAdmin) return json({ error: "Administrator access required" }, 403);
     try {
       if (path === "/api/backup/export" && method === "GET")
-        return new Response(JSON.stringify(await exportBackup(db), null, 2), {
+        return new Response(JSON.stringify(await exportBackup(db)), {
           headers: {
             "Content-Type": "application/json",
             "Cache-Control": "no-store",
