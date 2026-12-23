@@ -1435,6 +1435,52 @@ test("health sync offers BMI from the current profile height with its own receip
   }
 });
 
+test("health sync does not acknowledge a reading of another person", async () => {
+  const h = await harness();
+  try {
+    // The harness has two people: Alex (17) and Sam (18).
+    await h.db
+      .prepare(
+        "INSERT INTO readings(id,scale_id,user_id,attribution,candidate_ids,attribstatus,meastime,time_quality,weight_value,weight_unit,measures_json,payload_hash,first_received_at,last_received_at) VALUES(5,(SELECT id FROM scales),18,'device','[18]',0,1793000000,'trusted',70000,-3,?,'sam',1793000000,1793000000)",
+      )
+      .bind(
+        '[{"type":1,"value":70000,"unit":-3},{"type":8,"value":14000,"unit":-3}]',
+      )
+      .run();
+    const receipts = async () =>
+      (
+        await h.db
+          .prepare("SELECT user_id,reading_id,metric FROM health_sync_receipts")
+          .all<any>()
+      ).results.map((r) => ({ ...r }));
+    for (const metric of [
+      "weight_kg",
+      "bmi",
+      "fat_ratio_pct",
+      "fat_free_mass_kg",
+    ]) {
+      const refused = await h.api(
+        `/api/users/17/health-sync/ack?reading_id=5&metric=${metric}`,
+        "POST",
+      );
+      assert.equal(refused.status, 404);
+      assert.deepEqual(await refused.json(), { error: "Unknown reading" });
+    }
+    assert.deepEqual(await receipts(), []);
+    // The same reading is acknowledged for the person it belongs to.
+    const accepted = await h.api(
+      "/api/users/18/health-sync/ack?reading_id=5&metric=bmi",
+      "POST",
+    );
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(await receipts(), [
+      { user_id: 18, reading_id: 5, metric: "bmi" },
+    ]);
+  } finally {
+    h.cleanup();
+  }
+});
+
 test("health sync next offers only the requested metrics, weight by default", async () => {
   const h = await harness();
   try {
