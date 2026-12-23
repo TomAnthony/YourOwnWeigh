@@ -602,3 +602,56 @@ test("health sync receipts keep their metric, older backups default to weight an
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a restore finds staged readings and scales through the ID index", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-backup-index-")),
+    store = new LocalSqlite(join(dir, "household.db"));
+  try {
+    await seed(store);
+    const db = store.asD1();
+    const staged = await stageBackup(
+      db,
+      JSON.stringify(await exportBackup(db)),
+      "admin",
+    );
+    // Record the restore's own statements, to ask SQLite how it runs them.
+    const statements: string[] = [];
+    const recording = new Proxy(db, {
+      get(target, key) {
+        if (key === "prepare")
+          return (sql: string) => {
+            statements.push(sql);
+            return target.prepare(sql);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await commitBackup(
+      recording,
+      staged.id,
+      staged.digest,
+      "admin",
+      "replace",
+      false,
+    );
+    const plan = async (table: string) => {
+      const sql = statements.find((s) => s.startsWith(`INSERT INTO ${table}(`));
+      assert.ok(sql);
+      const { results } = await db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .bind(staged.id)
+        .all<{ detail: string }>();
+      return results
+        .map((r) => r.detail)
+        .filter((detail) => /^(SEARCH|SCAN) x\b/.test(detail));
+    };
+    const byId =
+      "SEARCH x USING INDEX backup_staging_ids (import_id=? AND section=? AND <expr>=?)";
+    assert.deepEqual(await plan("readings"), [byId]);
+    assert.deepEqual(await plan("health_sync_receipts"), [byId]);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

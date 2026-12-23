@@ -193,6 +193,12 @@ export class LocalSqlite {
         ),
       );
     }
+    this.database.exec(
+      readFileSync(
+        join(ROOT, "server/migrations/0018_backup_staging_ids.sql"),
+        "utf8",
+      ),
+    );
   }
   private upgradeOlderDatabase(): void {
     const columns = (table: string): Set<string> =>

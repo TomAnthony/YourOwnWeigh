@@ -152,6 +152,8 @@ existing reading IDs and Health receipts. Local SQLite applies it automatically;
 apply pending D1 migrations before deploying the updated Worker.
 Migration `0017_health_sync_metrics.sql` adds a metric to Health receipts; existing
 receipts become weight receipts.
+Migration `0018_backup_staging_ids.sql` indexes staged backup rows by ID, so restoring
+a long history stays fast.
 Migration `0009_recognition_weight.sql` tracks the reference measurement time;
 existing assigned readings are picked up when the scale next requests its roster.
 
