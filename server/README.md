@@ -151,7 +151,8 @@ Migration `0008_measurement_groups.sql` makes stored weight optional and preserv
 existing reading IDs and Health receipts. Local SQLite applies it automatically;
 apply pending D1 migrations before deploying the updated Worker.
 Migration `0017_health_sync_metrics.sql` adds a metric to Health receipts; existing
-receipts become weight receipts.
+receipts become weight receipts. A Withings history imported as already in Apple Health
+also gets its BMI and body composition receipts.
 Migration `0018_backup_staging_ids.sql` indexes staged backup rows by ID, so restoring
 a long history stays fast.
 Migration `0009_recognition_weight.sql` tracks the reference measurement time;

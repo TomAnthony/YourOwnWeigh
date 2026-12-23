@@ -299,3 +299,95 @@ test("a receipt from a server that predates metrics is stored as weight", () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a Withings history already in Apple Health gets its other receipts on upgrade", () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-receipt-import-"));
+  const path = join(dir, "household.db");
+  try {
+    const old = new DatabaseSync(path);
+    for (const file of [
+      "0002_scale_core.sql",
+      "0003_admin_sessions.sql",
+      "0004_health_sync.sql",
+      "0005_integrated_setup.sql",
+      "0006_firmware_observations.sql",
+      "0007_diagnostic_retention.sql",
+    ])
+      old.exec(
+        readFileSync(
+          new URL(`../../migrations/${file}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    old.exec(`
+    INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at)
+      VALUES(17,'Alex','ALX',180,40,0,80,1700000000);
+    INSERT INTO scales(id,label,model,mac,secret)
+      VALUES(1,'Test','WBS13','020000000013','0123456789abcdef');
+  `);
+    const weight = '{"type":1,"value":80000,"unit":-3}';
+    const fatFree = '{"type":5,"value":64000,"unit":-3}';
+    const fatRatio = '{"type":6,"value":20,"unit":0}';
+    const fatMass = '{"type":8,"value":16000,"unit":-3}';
+    const imported = 1700000500;
+    // [id, attribution, measures, receipt time]
+    for (const [id, attribution, measures, syncedAt] of [
+      [1, "import", [weight, fatMass], imported],
+      [2, "import", [weight], imported],
+      [3, "import", [weight, fatRatio], imported],
+      [4, "import", [weight, fatFree], imported],
+      // Imported to be sent, then sent by the Shortcut.
+      [5, "import", [weight, fatMass], imported + 60],
+      // Imported to be sent, not sent yet.
+      [6, "import", [weight, fatMass], null],
+      // Weighed on the scale and sent within the same second.
+      [7, "device", [weight, fatMass], imported],
+    ] as const) {
+      old
+        .prepare(
+          "INSERT INTO readings(id,scale_id,user_id,attribution,candidate_ids,attribstatus,meastime,weight_value,weight_unit,measures_json,payload_hash,first_received_at,last_received_at) VALUES(?,1,17,?,'[]',0,?,80000,-3,?,?,?,?)",
+        )
+        .run(
+          id,
+          attribution,
+          1600000000 + id,
+          `[${measures.join(",")}]`,
+          `hash-${id}`,
+          imported,
+          imported,
+        );
+      if (syncedAt !== null)
+        old
+          .prepare("INSERT INTO health_sync_receipts VALUES(17,?,?)")
+          .run(id, syncedAt);
+    }
+    old.close();
+    new LocalSqlite(path).close();
+    const upgraded = new DatabaseSync(path);
+    const receipts = upgraded
+      .prepare(
+        "SELECT reading_id,metric,synced_at FROM health_sync_receipts WHERE user_id=17 ORDER BY reading_id,metric",
+      )
+      .all()
+      .map((r) => [r.reading_id, r.metric, r.synced_at]);
+    upgraded.close();
+    assert.deepEqual(receipts, [
+      [1, "bmi", 1700000500],
+      [1, "fat_free_mass_kg", 1700000500],
+      [1, "fat_ratio_pct", 1700000500],
+      [1, "weight_kg", 1700000500],
+      [2, "bmi", 1700000500],
+      [2, "weight_kg", 1700000500],
+      [3, "bmi", 1700000500],
+      [3, "fat_ratio_pct", 1700000500],
+      [3, "weight_kg", 1700000500],
+      [4, "bmi", 1700000500],
+      [4, "fat_free_mass_kg", 1700000500],
+      [4, "weight_kg", 1700000500],
+      [5, "weight_kg", 1700000560],
+      [7, "weight_kg", 1700000500],
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
