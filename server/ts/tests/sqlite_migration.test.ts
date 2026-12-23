@@ -260,3 +260,42 @@ test("health sync receipts gain a metric on upgrade and fresh databases start wi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a receipt from a server that predates metrics is stored as weight", () => {
+  const dir = mkdtempSync(join(tmpdir(), "yow-receipt-default-"));
+  const path = join(dir, "household.db");
+  try {
+    new LocalSqlite(path).close();
+    const database = new DatabaseSync(path);
+    database.exec(`
+    INSERT INTO users(id,name,short_name,height_cm,age_years,sex,reference_weight_kg,created_at)
+      VALUES(17,'Alex','ALX',180,40,0,80,1700000000);
+    INSERT INTO scales(id,label,model,mac,secret)
+      VALUES(1,'Test','WBS13','020000000013','0123456789abcdef');
+    INSERT INTO readings(id,scale_id,user_id,attribution,candidate_ids,attribstatus,
+      meastime,weight_value,weight_unit,measures_json,payload_hash,first_received_at,last_received_at)
+      VALUES(1,1,17,'device','[17]',0,1700000000,80000,-3,'[]','old',1700000000,1700000000);
+  `);
+    // The acknowledgment statement of the server before migration 0017.
+    database
+      .prepare(
+        "INSERT OR IGNORE INTO health_sync_receipts(user_id,reading_id,synced_at) VALUES(?,?,?)",
+      )
+      .run(17, 1, 1700000001);
+    const receipts = database
+      .prepare("SELECT * FROM health_sync_receipts")
+      .all()
+      .map((r) => ({ ...r }));
+    database.close();
+    assert.deepEqual(receipts, [
+      {
+        user_id: 17,
+        reading_id: 1,
+        metric: "weight_kg",
+        synced_at: 1700000001,
+      },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
