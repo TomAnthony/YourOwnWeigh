@@ -1,7 +1,7 @@
 # YourOwnWeigh server — plain HTTP behind your own TLS-terminating reverse proxy.
 services:
   yow:
-    image: ghcr.io/tomanthony/yourownweigh:latest
+    image: ghcr.io/yourownweigh/yourownweigh:latest
     # Or build locally instead of pulling:
     # build: { context: .., dockerfile: docker/Dockerfile }
     container_name: yourownweigh

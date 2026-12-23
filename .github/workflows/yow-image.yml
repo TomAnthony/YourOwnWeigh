@@ -34,7 +34,6 @@ jobs:
     # (e.g. to build a fork's own image), so forks never auto-build on sync.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.repository == 'TomAnthony/YourOwnWeigh' ||
       github.repository == 'yourownweigh/YourOwnWeigh'
     permissions:
       contents: read
