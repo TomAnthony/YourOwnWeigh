@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { LocalSqlite } from "../sqlite.ts";
 import { handleApp, type AppEnv } from "../app.ts";
 import { exportBackup, stageBackup, commitBackup } from "../backup.ts";
-import { METRICS, hasValue, namedMetrics } from "../metrics.ts";
+import { METRICS, hasValue, healthSyncValues, namedMetrics } from "../metrics.ts";
 
 // Synthetic identities and sensor values, retaining the observed WBS13 wire shape.
 const MAC = "02:00:00:00:00:13",
@@ -1330,6 +1330,34 @@ test("health sync calculates body fat and fat-free mass from fat mass and weight
   } finally {
     h.cleanup();
   }
+});
+
+test("body fat and fat-free mass are calculated only from a fat mass above zero and below the weight", () => {
+  const values = (fatMass: number, measured: object[] = []) =>
+    healthSyncValues({
+      weight_value: 80000,
+      weight_unit: -3,
+      measures_json: JSON.stringify([
+        { type: 1, value: 80000, unit: -3 },
+        { type: 8, value: fatMass, unit: -3 },
+        ...measured,
+      ]),
+    });
+  assert.deepEqual(values(16000), {
+    weight_kg: 80,
+    fat_ratio_pct: 20,
+    fat_free_mass_kg: 64,
+  });
+  for (const fatMass of [0, 80000, 90000])
+    assert.deepEqual(values(fatMass), { weight_kg: 80 });
+  // The scale's own values do not depend on the fat mass.
+  assert.deepEqual(
+    values(0, [
+      { type: 6, value: 21, unit: 0 },
+      { type: 5, value: 63200, unit: -3 },
+    ]),
+    { weight_kg: 80, fat_ratio_pct: 21, fat_free_mass_kg: 63.2 },
+  );
 });
 
 test("health sync offers BMI from the current profile height with its own receipt", async () => {

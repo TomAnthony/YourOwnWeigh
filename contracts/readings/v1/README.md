@@ -95,8 +95,8 @@ a weight above zero and the user has a height above zero. It has its own receipt
 so it stays pending after `weight_kg` is acknowledged, and a later change of the
 profile height changes the value of a reading not acknowledged yet. `fat_ratio_pct` and `fat_free_mass_kg` are the scale's own values
 when it sends exactly one measure of that type (segmented values are not
-offered). Otherwise, when the reading has exactly one fat mass and a weight above
-zero, they are calculated at request time: `fat_ratio_pct` = fat mass / weight
+offered). Otherwise, when the reading has a weight and exactly one fat mass, above
+zero and below the weight, they are calculated at request time: `fat_ratio_pct` = fat mass / weight
 x 100 and `fat_free_mass_kg` = weight - fat mass, each rounded to 2 decimals.
 Each metric is decided on its own, so a measured value is never replaced by a
 calculated one. A Body+ (WBS05) sends fat mass only, so it is offered calculated

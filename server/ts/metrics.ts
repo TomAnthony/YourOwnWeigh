@@ -202,7 +202,7 @@ const roundTo2 = (x: number) => Math.round(x * 100) / 100;
 /** The health-sync metrics a reading offers, as JSON numbers. Weight comes from
  * the original weight columns; body fat and fat-free mass are the scale's own
  * values (exactly one measure) or, when absent, calculated from a single fat
- * mass and the weight, rounded to 2 decimals. BMI is weight / height squared
+ * mass above zero and below the weight, rounded to 2 decimals. BMI is weight / height squared
  * (height in metres, the user's current profile height), rounded to 2 decimals,
  * offered with a weight above zero and a height above zero. Nothing is stored. */
 export function healthSyncValues(
@@ -217,7 +217,10 @@ export function healthSyncValues(
       : undefined;
   const fatMass = named.fat_mass_kg;
   const calculable =
-    weight !== undefined && weight > 0 && fatMass !== undefined;
+    weight !== undefined &&
+    fatMass !== undefined &&
+    fatMass > 0 &&
+    fatMass < weight;
   for (const { key } of HEALTH_SYNC_METRICS) {
     if (key === "weight_kg") {
       if (weight !== undefined) values[key] = weight;
