@@ -565,10 +565,12 @@ function screenOrder(scale: Row, choice: ScreenChoice, t: Translate): string {
     const drag = e(t("users.screensDrag", { screen: screenName(id, t) }));
     return `<li>${box(id, checked)}<span class="screen-moves">${move(id, "up")}${move(id, "down")}<span class="screen-drag" data-drag-screen title="${drag}" aria-hidden="true">≡</span></span></li>`;
   };
+  // For a list starting with 2 the scale shows the weight, then BMI.
+  const first = T(choice.fixed === 2 ? "screen.weightBmi" : "screen.weight");
   return `<details class="advanced-settings screen-order"><summary>${e(t("users.screensOn", { scale: String(scale.label ?? "") }))}</summary>
     <p>${T("users.screensIntro")}</p><input type="hidden" name="screens_scale" value="${e(scale.id)}">
     <p class="screen-heading">${T("users.screensShown")}</p>
-    <ol class="screen-list"><li class="screen-fixed"><label><input type="checkbox" checked disabled> ${T("screen.weight")}</label><span class="hint">${T("users.screensAlwaysFirst")}</span></li>${choice.shown.map((id) => row(id, true)).join("")}</ol>
+    <ol class="screen-list"><li class="screen-fixed"><label><input type="checkbox" checked disabled> ${first}</label><span class="hint">${T("users.screensAlwaysFirst")}</span></li>${choice.shown.map((id) => row(id, true)).join("")}</ol>
     <div class="screen-more"${choice.hidden.length ? "" : " hidden"}><p class="screen-heading">${T("users.screensHidden")}</p><ul class="screen-list">${choice.hidden.map((id) => row(id, false)).join("")}</ul></div>
     ${scaleModel(scale.model)?.compositionNeedsScreen ? `<p class="notice">${T("users.screensCompositionHint")}</p>` : ""}<p class="notice">${T("users.screensHint")}</p></details>`;
 }

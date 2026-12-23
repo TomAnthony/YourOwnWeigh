@@ -431,26 +431,47 @@ test("a local roster offers no screen choice to people without body composition"
   }
 });
 
+// The Users page with one person's screen choice on one scale.
+const screenEditorPage = (model: string, language: "en" | "de", fixed = 2) =>
+  usersPage(
+    [{ id: 17, name: "Imported", short_name: "IMP", active: 1 }],
+    [{ id: 1, label: "Bathroom", model }],
+    new Map([[17, new Set([1])]]),
+    "csrf",
+    undefined,
+    undefined,
+    undefined,
+    language,
+    new Map([[17, new Map([[1, { fixed, shown: [1], hidden: [6] }]])]]),
+  );
+
 test("the screen choice warns about losing body composition only on models that need a screen for it", () => {
-  const page = (model: string, language: "en" | "de") =>
-    usersPage(
-      [{ id: 17, name: "Imported", short_name: "IMP", active: 1 }],
-      [{ id: 1, label: "Bathroom", model }],
-      new Map([[17, new Set([1])]]),
-      "csrf",
-      undefined,
-      undefined,
-      undefined,
-      language,
-      new Map([[17, new Map([[1, { fixed: 2, shown: [1], hidden: [6] }]])]]),
-    );
   const english = /Keep at least one of Body Fat, Body Water, Bone Mass or Muscle Mass\./;
   const german =
     /Lass mindestens einen dieser Bildschirme an: Körperfett, Körperwasser, Knochenmasse oder Muskelmasse\./;
-  assert.match(page("WBS05", "en"), english);
-  assert.match(page("WBS05", "de"), german);
+  assert.match(screenEditorPage("WBS05", "en"), english);
+  assert.match(screenEditorPage("WBS05", "de"), german);
   // Same editor, no warning.
-  assert.match(page("WBS04", "en"), /Screens On Bathroom/);
-  assert.doesNotMatch(page("WBS04", "en"), english);
-  assert.doesNotMatch(page("WBS04", "de"), german);
+  assert.match(screenEditorPage("WBS04", "en"), /Screens On Bathroom/);
+  assert.doesNotMatch(screenEditorPage("WBS04", "en"), english);
+  assert.doesNotMatch(screenEditorPage("WBS04", "de"), german);
+});
+
+test("the fixed first screen is labeled after the list, not the model", () => {
+  assert.match(
+    screenEditorPage("WBS04", "en", 2),
+    /disabled> Weight \+ BMI<\/label>/,
+  );
+  assert.match(
+    screenEditorPage("WBS04", "de", 2),
+    /disabled> Gewicht \+ BMI<\/label>/,
+  );
+  assert.match(
+    screenEditorPage("WBS04", "en", 11),
+    /disabled> Weight<\/label>/,
+  );
+  assert.match(
+    screenEditorPage("WBS04", "de", 11),
+    /disabled> Gewicht<\/label>/,
+  );
 });
