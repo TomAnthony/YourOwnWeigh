@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature idea
+    url: https://github.com/yourownweigh/YourOwnWeigh/discussions/new?category=ideas
+    about: Suggest something new for YOW, or vote for ideas that are already there
+  - name: Question
+    url: https://github.com/yourownweigh/YourOwnWeigh/discussions/new?category=q-a
+    about: Ask about setup or how something works

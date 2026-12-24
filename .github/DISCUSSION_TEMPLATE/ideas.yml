@@ -1,0 +1,29 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [search the existing ideas](https://github.com/yourownweigh/YourOwnWeigh/discussions/categories/ideas) first. If yours is already there, upvote it and add what's missing.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: What would you like YOW to do, and why? One idea per discussion, please.
+    validations:
+      required: true
+  - type: input
+    id: scale
+    attributes:
+      label: Scale model
+      description: If it's about a certain scale, e.g. "Body Cardio (WBS04)"
+  - type: dropdown
+    id: test
+    attributes:
+      label: Can you test this on your scale (edge image)?
+      description: New things land in the `edge` image first. Ideas move faster when somebody can try them on a real scale.
+      options:
+        - "Yes"
+        - "Yes, with a bit of help"
+        - "No"
+        - "Doesn't need a scale"
+    validations:
+      required: true
