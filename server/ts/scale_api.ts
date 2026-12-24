@@ -218,16 +218,21 @@ async function once(
   if ((budget?.attempts ?? 0) > MAX_ONCE_PER_PEER)
     return json({ error: "too many challenges" }, 429);
   const nonce = randomHex(12);
-  // The capacity check and insert are one SQL statement, so concurrent callers
-  // cannot force out a live nonce while a scale computes its session hash.
-  const issued = await env.DB.prepare(
-    "INSERT INTO challenges(nonce,issued_at) SELECT ?,? " +
-      "WHERE (SELECT COUNT(*) FROM challenges)<?",
-  )
-    .bind(nonce, timestamp, MAX_LIVE_CHALLENGES)
-    .run();
-  if (issued.meta.changes !== 1)
-    return json({ error: "challenge capacity reached" }, 429);
+  // A full pool drops one code to make room, so it never refuses a new login:
+  // the oldest code of the address holding the most. An address with a single
+  // code keeps it while another holds more. One batch keeps the cap exact for
+  // concurrent callers.
+  await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM challenges WHERE (SELECT COUNT(*) FROM challenges)>=? AND nonce=(" +
+        "SELECT c.nonce FROM challenges c " +
+        "JOIN (SELECT peer,COUNT(*) AS held FROM challenges GROUP BY peer) p ON p.peer IS c.peer " +
+        "ORDER BY p.held DESC,c.issued_at,c.rowid LIMIT 1)",
+    ).bind(MAX_LIVE_CHALLENGES),
+    env.DB.prepare(
+      "INSERT INTO challenges(nonce,issued_at,peer) VALUES(?,?,?)",
+    ).bind(nonce, timestamp, key),
+  ]);
   return json({ status: 0, body: { once: nonce } });
 }
 
