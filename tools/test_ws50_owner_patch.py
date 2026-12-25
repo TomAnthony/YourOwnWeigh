@@ -6,19 +6,22 @@ modelled; the patch, stock URL formatter, bank swap and reply framing execute.
 No device access, downloads, or firmware outputs.
 """
 import importlib.util
+import json
 import os
 from pathlib import Path
+import random
 import struct
 import stat
 import tempfile
 import unittest
+from urllib.parse import unquote
 from unittest.mock import patch
 
 try:
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
     from unicorn.arm_const import (
         UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
-        UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
+        UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
     )
 except ImportError:
     Uc = None
@@ -136,6 +139,130 @@ class Machine:
         if frame[5:7] != b"\x01\x70" or int.from_bytes(frame[7:9], "big") != len(frame) - 9:
             raise AssertionError("Invalid owner TLV")
         return frame[9:]
+
+
+def person(user_id, sex=0, mode=3, height=1.8, age=35.2):
+    return struct.pack("<I8shHff", user_id, b"TST", sex, mode, height, age).ljust(72, b"\0")
+
+
+def weigh_in(candidates, weight, impedance, heart_rate=0):
+    slots = (list(candidates) + [0, 0, 0])[:3]
+    return struct.pack("<II3IBIfiIBI", 7, len(candidates), *slots, 0, 1766400000, weight,
+                       impedance, 8 if heart_rate else 0, heart_rate, 0)
+
+
+class Uploader:
+    """Runs the stock upload builder, fat routine and formatter on one stored weigh-in.
+
+    The roster read, heap, logging and the HTTP request are modelled.
+    """
+    RECORD, ROSTER, HEAP = 0x20002000, 0x20003000, 0x20004000
+
+    def __init__(self, image):
+        self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+        self.uc.mem_map(0, 0x100000)
+        self.uc.mem_write(0x4000, image[0x84:0x765dc])
+        self.uc.mem_map(0x1fff0000, 0x20000)
+        for address in (0x51d7c, 0x3945c, 0x513a4, 0x508b4, 0x14db0, 0x58fae, 0x51394, 0x2706c):
+            self.uc.hook_add(UC_HOOK_CODE, self.boundary, begin=address, end=address)
+
+    def boundary(self, uc, address, size, _):
+        r0, r1, r2 = [uc.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)]
+        value = 0
+        if address == 0x58fae:
+            if (r0, r2) != (5, 576):
+                raise AssertionError("Unexpected database read")
+            uc.mem_write(r1, self.roster)
+        elif address == 0x51394:
+            value, self.heap = self.heap, self.heap + 0x800
+        elif address == 0x2706c:
+            self.body = bytes(uc.mem_read(r1, 1800)).split(b"\0")[0].decode()
+            value = 1  # end the upload here
+        uc.reg_write(UC_ARM_REG_R0, value)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    def run(self, address, end=RETURN, **registers):
+        self.uc.reg_write(UC_ARM_REG_SP, 0x2000f000)
+        self.uc.reg_write(UC_ARM_REG_LR, RETURN | 1)
+        for name, value in registers.items():
+            self.uc.reg_write({"r0": UC_ARM_REG_R0, "r1": UC_ARM_REG_R1, "r5": UC_ARM_REG_R5,
+                               "r6": UC_ARM_REG_R6}[name], value)
+        self.uc.emu_start(address | 1, end, count=3000000)
+        if self.uc.reg_read(UC_ARM_REG_PC) != end:
+            raise AssertionError("Firmware did not return within the instruction bound")
+        return self.uc.reg_read(UC_ARM_REG_R0)
+
+    def upload(self, record, roster):
+        self.roster, self.heap, self.body = roster.ljust(576, b"\0"), self.HEAP, None
+        self.uc.mem_write(self.RECORD, record)
+        self.run(0x27ab8, r0=self.RECORD)
+        head, groups = self.body.split("&measuregrps=")
+        return head, json.loads(unquote(groups))["measuregrps"]
+
+    def displayed_fat(self, record, roster):
+        """Percentage the display code draws after this weigh-in, None without one."""
+        self.uc.mem_write(self.RECORD, record)
+        self.uc.mem_write(self.ROSTER, roster.ljust(576, b"\0"))
+        if self.run(0xad70, r0=self.RECORD, r1=self.ROSTER):
+            return None
+        weight, = struct.unpack_from("<I", record, 25)
+        mass, = struct.unpack("<I", self.uc.mem_read(0x1fff1118, 4))
+        mass = self.run(0x505d8, r0=mass, r1=0x42c80000)
+        shown = self.run(0x302ca, end=0x302e4, r5=weight, r6=mass)
+        return round(struct.unpack("<f", struct.pack("<I", shown))[0], 1)
+
+
+@unittest.skipUnless(Uc is not None and SOURCE, "requires unicorn and YOW_WBS02_STOCK")
+class WBS02BodyCompositionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("ws50_patch_upload", ROOT / "firmware/ws50/v1721/patch.py")
+        patch = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(patch)
+        stock = patch.source_bytes(Path(SOURCE))
+        cls.stock, cls.owner = Uploader(stock), Uploader(patch.build(stock)[0])
+
+    def test_upload_carries_the_displayed_fat_and_masses_that_add_up(self):
+        record, roster = weigh_in([11], 78.278, 520, heart_rate=61), person(99) + person(11)
+        self.assertEqual(self.owner.displayed_fat(record, roster), 19.5)
+        weight_group, heart_group = self.owner.upload(record, roster)[1]
+        self.assertEqual(weight_group["measures"], [
+            {"value": 78278, "type": 1, "unit": -3}, {"value": 520, "type": 16, "unit": 0},
+            {"value": 19500, "type": 6, "unit": -3}, {"value": 15246, "type": 8, "unit": -3},
+            {"value": 63032, "type": 5, "unit": -3},
+        ])
+        self.assertEqual(heart_group["measures"], [{"value": 61, "type": 11, "unit": 0}])
+
+    def test_random_weigh_ins_match_the_display_and_leave_the_rest_unchanged(self):
+        rng, with_fat = random.Random(1), 0
+        for _ in range(1000):
+            roster = person(99, sex=1) + person(
+                11, rng.randint(0, 1), rng.choice((0, 1, 2, 3, 3, 3, 4, 5, 6, 0x83, 0x84)),
+                round(rng.uniform(1.0, 2.1), 2),
+                rng.choice((6.5, 9.5, 15, 15.7, 16.4, 17, round(rng.uniform(17, 90), 2))))
+            impedance = rng.choice((0, *(rng.randint(250, 1000) for _ in range(4))))
+            record = weigh_in([11], round(rng.uniform(15, 200), 3), impedance, rng.choice((0, 61)))
+            shown = self.owner.displayed_fat(record, roster) if impedance else None
+            head, groups = self.owner.upload(record, roster)
+            measures = groups[0]["measures"]
+            added = {m["type"]: m["value"] for m in measures if m["type"] in (5, 6, 8)}
+            groups[0]["measures"] = [m for m in measures if m["type"] not in (5, 6, 8)]
+            with self.subTest(record=record.hex(), roster=roster[72:92].hex()):
+                self.assertEqual((head, groups), self.stock.upload(record, roster))
+                if shown is None:
+                    self.assertEqual(added, {})
+                else:
+                    with_fat += 1
+                    self.assertEqual(added[6], round(shown * 1000))
+                    self.assertEqual(added[5] + added[8], measures[0]["value"])
+        self.assertGreater(with_fat, 300)
+
+    def test_unidentified_people_upload_as_stock(self):
+        roster = person(11) + person(99, sex=1)
+        for candidates in ([], [11, 99], [55]):
+            with self.subTest(candidates=candidates):
+                record = weigh_in(candidates, 78.278, 520)
+                self.assertEqual(self.owner.upload(record, roster), self.stock.upload(record, roster))
 
 
 class WBS02BuildOutputTests(unittest.TestCase):

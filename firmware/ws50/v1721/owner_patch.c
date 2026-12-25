@@ -2,7 +2,8 @@
  *
  * The owner hostname lives in current-bank DBLIB item 2, as on the WS-30.
  * Hooks replace the WPP fallback call at 0x1e746, the setup DNS item-2
- * getter at 0x1eeec and the HTTP URL host copy at 0x26cd8.
+ * getter at 0x1eeec, the HTTP URL host copy at 0x26cd8 and the string copy
+ * at 0x27c6c that closes the weight group of a measurement upload.
  * Reply helpers and database entry points below apply only to stock v1721.
  */
 #include <stdint.h>
@@ -32,6 +33,58 @@ typedef int (*fallback_t)(void *, uint16_t, const uint8_t *, uint32_t);
 #define FRAG_SEND ((frag_send_t)0x55b47)
 #define RESET_TX ((reset_tx_t)0x1e121)
 #define STOCK_FALLBACK ((fallback_t)0x1efa5)
+
+/* Stored weigh-in, 42 bytes. Floats here and below are kept as raw bits: the
+ * patch links no soft-float library and calls the stock helpers instead. */
+typedef struct __attribute__((packed)) {
+    uint32_t id;
+    uint32_t candidate_count;
+    uint32_t candidates[3];
+    uint8_t attribution;
+    uint32_t time;
+    uint32_t weight_kg;
+    int32_t impedance_ohm;
+    uint32_t heart_rate_id;
+    uint8_t heart_rate;
+    uint32_t skip_reidentification;
+} weigh_in_t;
+_Static_assert(sizeof(weigh_in_t) == 42, "stored weigh-in layout");
+
+/* One of the eight roster entries. */
+typedef struct {
+    uint32_t user_id;
+    char short_name[8];
+    int16_t sex;
+    uint16_t mode;
+    uint32_t height_m;
+    uint32_t age_years;
+    uint8_t rest[48];
+} person_t;
+_Static_assert(sizeof(person_t) == 72, "roster entry layout");
+
+typedef int (*body_fat_t)(int, int, int, int, uint32_t, uint32_t, uint32_t,
+                          uint32_t *, uint32_t *, uint32_t);
+typedef uint32_t (*float2_t)(uint32_t, uint32_t);
+typedef uint32_t (*float1_t)(uint32_t);
+typedef int (*float_to_int_t)(uint32_t);
+typedef int (*sprintf_t)(char *, const char *, ...);
+typedef char *(*strcpy_t)(char *, const char *);
+
+/* The routine behind the scale's own fat screen. It returns non-zero when the
+ * person's mode has no fat calculation. */
+#define BODY_FAT ((body_fat_t)0x2bc59)
+#define FADD ((float2_t)0x50261)
+#define FSUB ((float2_t)0x5025d)
+#define FMUL ((float2_t)0x50471)
+#define FDIV ((float2_t)0x505d9)
+#define FROUND ((float1_t)0x4eab9)
+#define FTOI ((float_to_int_t)0x507fd)
+#define SPRINTF ((sprintf_t)0x5224d)
+#define STRCPY ((strcpy_t)0x631e7)
+#define MEASURE_FORMAT ((const char *)0x6fe02) /* value, type; unit -3 */
+#define F_HALF 0x3f000000
+#define F_100 0x42c80000
+#define F_1000 0x447a0000
 
 static __attribute__((always_inline)) inline int valid_host(const uint8_t *s, uint32_t n) {
     if (n < 1 || n > 59) return 0;
@@ -137,4 +190,59 @@ int owner_wpp_dispatch(void *context, uint16_t command,
     }
     *(volatile uint32_t *)((uint8_t *)context + 0x198) = callback;
     return 0;
+}
+
+/* Same rounding as the stock weight item. */
+static __attribute__((always_inline)) inline int grams(uint32_t kg) {
+    return FTOI(FADD(FMUL(kg, F_1000), F_HALF));
+}
+
+static __attribute__((always_inline)) inline char *append_measure(
+    char *at, int value, int type) {
+    *at++ = ',';
+    SPRINTF(at, MEASURE_FORMAT, value, type);
+    while (*at) ++at;
+    return at;
+}
+
+/* Adds body fat (type 6), fat mass (8) and fat-free mass (5) before the end of
+ * the weight group. The stored weigh-in has no free bytes for the value shown
+ * on the display, so the stock routine runs again on the stored weight and
+ * impedance and on the roster the caller has just loaded above its 220-byte
+ * output buffer. The percentage is rounded to 0.1 as on the display; the two
+ * masses add up to the uploaded weight.
+ *
+ * The caller URL-encodes the buffer in place and cuts it at 216 bytes; three
+ * measures with six-digit values and the closing brackets take 204. */
+__attribute__((section(".text.owner"), used, noinline))
+static char *owner_close_weight_group(char *dst, const char *closing,
+                                      const weigh_in_t *weigh_in) {
+    const person_t *person = (const person_t *)(dst + 220);
+    char *at = dst;
+    if (weigh_in->candidate_count == 1 && weigh_in->impedance_ohm) {
+        for (int i = 0; i < 8; ++i, ++person) {
+            if (person->user_id != weigh_in->candidates[0]) continue;
+            uint32_t weight = weigh_in->weight_kg, fat_free, fat_percent;
+            if (BODY_FAT(person->sex, 0, 0, weigh_in->impedance_ohm, weight,
+                         person->height_m, person->age_years,
+                         &fat_free, &fat_percent, person->mode & 0x7f) == 0) {
+                /* The display derives its percentage from the fat mass. */
+                uint32_t fat = FDIV(FMUL(FSUB(weight, fat_free), F_100), F_100);
+                int tenths = FTOI(FROUND(FDIV(FMUL(fat, F_1000), weight)));
+                int fat_free_g = grams(fat_free);
+                at = append_measure(at, tenths * 100, 6);
+                at = append_measure(at, grams(weight) - fat_free_g, 8);
+                at = append_measure(at, fat_free_g, 5);
+            }
+            break;
+        }
+    }
+    STRCPY(at, closing);
+    return dst;
+}
+
+/* The caller keeps the stored weigh-in in r5. */
+__attribute__((section(".text.owner"), used, naked))
+void owner_measure_close(void) {
+    __asm__ volatile ("mov r2, r5\n\tb owner_close_weight_group");
 }

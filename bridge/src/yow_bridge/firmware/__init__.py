@@ -37,7 +37,8 @@ RELEASES = {
     # Body Cardio: one firmware speaking HTTP + HTTPS (transport chosen at
     # configure time). HTTP flashed and working; the HTTPS path is experimental.
     "WBS04": (101, "1596278ebdf4ba09bc22e7b519087add8f2e5548f630fad235cbdb2f24681a6d"),
-    "WBS02": (1023, "3ed6bcf5d282f84d022644a21d78f577650bd55e9f354607fcdcd5d3938dff4e"),
+    # WS-50 v1024: pinned OTA candidate, awaiting the first hardware test.
+    "WBS02": (1024, "3d9680b36a7b98184a832876fcfdf14c114ea545fcc28e23d5c4132220da8f14"),
 }
 BLOCKED = {
     "cb8ba4abb04deebceea69c8ca313b6166e9710eb95cd811862500c80a55c1854",
