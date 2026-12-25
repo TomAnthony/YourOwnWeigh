@@ -11,13 +11,15 @@ permissions:
   contents: read
 
 jobs:
-  linux-bridge:
+  macos-bridge:
     # A new push to a pull request replaces its running check; main keeps
     # one result per commit.
     concurrency:
-      group: ci-linux-bridge-${{ github.event.pull_request.number || github.ref }}
+      group: ci-macos-bridge-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    # macOS exercises the real PyObjC callback bindings, without Bluetooth hardware.
+    # Runners can be scarce, so only the bridge runs here.
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,7 +28,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - name: Check Linux Bridge Without Bluetooth Hardware
+      - name: Check macOS Bridge Without Bluetooth Hardware
         run: |
           python -m pip install ./bridge
           python -m unittest discover -s bridge/tests -v
@@ -38,8 +40,7 @@ jobs:
     concurrency:
       group: ci-check-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    # macOS exercises the real PyObjC callback bindings, without Bluetooth hardware.
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       WRANGLER_SEND_METRICS: "false"
@@ -85,6 +86,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/yow-wheel-check"
           "$RUNNER_TEMP/yow-wheel-check/bin/python" -m pip install dist/*.whl
           "$RUNNER_TEMP/yow-wheel-check/bin/yow-bridge" --help
+          "$RUNNER_TEMP/yow-wheel-check/bin/python" -m yow_bridge.diagnose --help
           "$RUNNER_TEMP/yow-wheel-check/bin/python" -I - <<'PY'
           from importlib.metadata import version
           from pathlib import Path
