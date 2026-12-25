@@ -68,7 +68,7 @@ def main() -> None:
     assert status == 200 and body == {"status": 0, "body": []}
     status, body = post(base, "/v2/weather", {
         "action": "getforecast", "sessionid": session["sessionid"]})
-    assert (status, body["status"]) == (503, 503)
+    assert status == 200 and body == {"status": 0, "body": {"series": []}}
     event = {"action": "fire", "sessionid": session["sessionid"],
              "type": "1", "epoch": "1792560000", "data": '{"kind":"test"}'}
     for _ in range(2):
