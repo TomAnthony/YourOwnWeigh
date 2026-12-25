@@ -81,6 +81,50 @@ test("anonymous scale requests cannot write diagnostics, consume another peer's 
   }
 });
 
+test("a full login code pool drops the oldest code of the address holding the most", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "yow-code-pool-"));
+  const store = new LocalSqlite(join(directory, "test.sqlite3"));
+  const db = store.asD1();
+  const once = async (ip: string) => {
+    const response = await handleScaleRequest(new Request("http://scale.test/once", {
+      method: "POST",
+      headers: { "X-YOW-Peer-IP": ip },
+      body: new URLSearchParams({ action: "get" }),
+    }), { DB: db });
+    assert.equal(response?.status, 200);
+    return (await response!.json() as { body: { once: string } }).body.once;
+  };
+  const live = async (nonce: string) =>
+    (await db.prepare("SELECT COUNT(*) AS n FROM challenges WHERE nonce=?").bind(nonce)
+      .first<{ n: number }>())!.n === 1;
+  try {
+    // The oldest code in the pool belongs to an address that holds only one.
+    const single = await once("198.51.100.10");
+    const oldest = await once("203.0.113.1");
+    const next = await once("203.0.113.1");
+    const timestamp = Math.floor(Date.now() / 1000);
+    // Fill the pool to 1024 with other addresses holding one code each.
+    await db.batch(Array.from({ length: 1021 }, (_, i) =>
+      db.prepare("INSERT INTO challenges(nonce,issued_at,peer) VALUES(?,?,?)")
+        .bind(`filler-${i}`, timestamp, `filler-${i}`)));
+    const first = await once("198.51.100.20");
+    assert.equal(await live(oldest), false);
+    assert.equal(await live(next), true);
+    assert.equal(await live(single), true);
+    assert.equal(await live(first), true);
+    // With one code each, the oldest goes.
+    const second = await once("198.51.100.30");
+    assert.equal(await live(single), false);
+    assert.equal(await live(next), true);
+    assert.equal(await live(second), true);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM challenges")
+      .first<{ n: number }>())!.n, 1024);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("diagnostic retention bounds audit and rejected-measure rows", async () => {
   const directory = mkdtempSync(join(tmpdir(), "yow-retention-"));
   const store = new LocalSqlite(join(directory, "test.sqlite3"));

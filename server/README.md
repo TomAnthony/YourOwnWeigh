@@ -155,6 +155,8 @@ receipts become weight receipts. A Withings history imported as already in Apple
 also gets its BMI and body composition receipts.
 Migration `0018_backup_staging_ids.sql` indexes staged backup rows by ID, so restoring
 a long history stays fast.
+Migration `0019_challenge_peer.sql` records which address holds each scale login
+code. Apply it to D1 before deploying the updated Worker, or scales cannot log in.
 Migration `0009_recognition_weight.sql` tracks the reference measurement time;
 existing assigned readings are picked up when the scale next requests its roster.
 

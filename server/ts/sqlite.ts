@@ -199,6 +199,20 @@ export class LocalSqlite {
         "utf8",
       ),
     );
+    if (
+      !(
+        this.database.prepare("PRAGMA table_info(challenges)").all() as Array<{
+          name: string;
+        }>
+      ).some((c) => c.name === "peer")
+    ) {
+      this.database.exec(
+        readFileSync(
+          join(ROOT, "server/migrations/0019_challenge_peer.sql"),
+          "utf8",
+        ),
+      );
+    }
   }
   private upgradeOlderDatabase(): void {
     const columns = (table: string): Set<string> =>
