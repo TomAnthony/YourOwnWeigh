@@ -31,6 +31,10 @@ export function firmwareWorkspace(
   return `<div id="firmware-workspace" data-csrf="${e(csrf)}" data-local-roster-models="${Object.keys(SCALE_MODELS).filter((model) => SCALE_MODELS[model].localRoster).join(",")}"><section class="bridge-heading"><h1>${T("nav.firmware")}</h1><div id="bridge-connection" class="bridge-status is-offline"><span class="status-dot" aria-hidden="true"></span><span id="bridge-status-text" role="status">${T("bridge.notConnected")}</span><button type="button" id="revoke-bridge" class="text-button" title="${T("bridge.disconnectHint")}" hidden>${T("bridge.disconnect")}</button></div></section>
     <section id="bridge-offline"><h2>${T("bridge.connectTitle")}</h2>
       <p>${T("bridge.connectIntro")}</p>
+      <details><summary>Windows</summary><p>${T("bridge.windowsSetup")}</p><pre><code>py -3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install ./bridge
+.venv/Scripts/yow-bridge.exe</code></pre><p>${T("bridge.windowsPair")}</p></details>
+      <p>${T("bridge.unixSetup")}</p>
       <ol><li>${T("bridge.stepInstall")}<code>python3.11 -m venv .venv &amp;&amp; .venv/bin/pip install ./bridge</code></li>
       <li>${T("bridge.stepRunBefore")}<code>.venv/bin/yow-bridge</code>${T("bridge.stepRunAfter")}</li><li>${T("bridge.stepInvite")}</li></ol>
       <div class="action-row"><button id="new-invitation" type="button">${T("bridge.newInvitation")}</button><button id="copy-invitation" class="secondary" type="button" hidden>${T("bridge.copyInvitation")}</button></div>
